@@ -334,6 +334,33 @@ public class SingleThreadedEventHandlingStrategyTest {
         }
     }
 
+    @Test(timeout = 60000)
+    public void testRegisteredSessionRepeatedGracefulShutdown() throws Exception {
+        SessionConnector connector = new SessionConnectorUnderTest(new SessionSettings(), sessionFactory);
+        quickfix.Session session = Mockito.mock(quickfix.Session.class);
+        Mockito.when(session.getSessionID()).thenReturn(
+                new SessionID(FixVersions.BEGINSTRING_FIX44, "SENDER", "TARGET"));
+        connector.addDynamicSession(session);
+        ehs = new SingleThreadedEventHandlingStrategy(connector, 256);
+        java.util.concurrent.atomic.AtomicInteger processed = new java.util.concurrent.atomic.AtomicInteger();
+        Mockito.doAnswer(invocation -> {
+            if (invocation.getArgument(0) != EventHandlingStrategy.END_OF_STREAM) {
+                processed.incrementAndGet();
+            }
+            return null;
+        }).when(session).next(Mockito.any(quickfix.Message.class));
+        for (int cycle = 0; cycle < 10; cycle++) {
+            ehs.blockInThread();
+            for (int i = 0; i < 100; i++) {
+                ehs.onMessage(session, new quickfix.Message());
+            }
+            ehs.stopHandlingMessages(true);
+            Assert.assertEquals((cycle + 1) * 100, processed.get());
+            Assert.assertEquals(0, ehs.getQueueSize());
+            assertQFJMessageProcessorThreads(0);
+        }
+    }
+
     private SocketAcceptor createAcceptor(int i) throws ConfigError {
         Map<Object, Object> acceptorProperties = new HashMap<>();
         acceptorProperties.put("ConnectionType", "acceptor");
