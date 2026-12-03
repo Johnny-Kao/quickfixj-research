@@ -1,0 +1,27 @@
+name: Research registered lifecycle
+on:
+  push:
+    branches: [research/registered-lifecycle-20261203]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - name: Registered session graceful shutdown
+        run: >-
+          ./mvnw install -B -V
+          -PskipBundlePlugin,minimal-fix-latest
+          -Dmaven.javadoc.skip=true
+          -Dsurefire.failIfNoSpecifiedTests=false
+          '-Dtest=SingleThreadedEventHandlingStrategyTest#testRegisteredSessionRepeatedGracefulShutdown'
+          -Dhttp.keepAlive=false
+          -Dmaven.wagon.http.pool=false
