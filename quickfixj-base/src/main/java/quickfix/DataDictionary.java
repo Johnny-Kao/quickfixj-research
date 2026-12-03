@@ -768,6 +768,7 @@ public class DataDictionary {
                     BooleanConverter.convert(field.getValue());
                     break;
                 case UTCDATE:
+                case UTCDATEONLY:
                     UtcDateOnlyConverter.convert(field.getValue());
                     break;
                 case UTCTIMEONLY:
