@@ -1,7 +1,7 @@
-name: Research registered lifecycle
+name: Research registered bounded lifecycle
 on:
   push:
-    branches: [research/registered-lifecycle-20261203]
+    branches: [research/registered-bounded-lifecycle-20261203]
   workflow_dispatch:
 permissions:
   contents: read
