@@ -1,7 +1,7 @@
-name: Research registered bounded lifecycle
+name: Research lifecycle remediation
 on:
   push:
-    branches: [research/registered-bounded-lifecycle-20261203]
+    branches: [research/lifecycle-remediation-20261203]
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,6 +22,6 @@ jobs:
           -PskipBundlePlugin,minimal-fix-latest
           -Dmaven.javadoc.skip=true
           -Dsurefire.failIfNoSpecifiedTests=false
-          '-Dtest=SingleThreadedEventHandlingStrategyTest#testRegisteredSessionRepeatedGracefulShutdown'
+          '-Dtest=SingleThreadedEventHandlingStrategyTest,ThreadPerSessionEventHandlingStrategyTest,SocketAcceptorTest,SocketInitiatorTest,WatermarkTrackerTest'
           -Dhttp.keepAlive=false
           -Dmaven.wagon.http.pool=false
