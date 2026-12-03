@@ -1,0 +1,27 @@
+name: Research focused GC
+on:
+  push:
+    branches:
+      - research/focused-contracts-20261203
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - name: Focused contract checks
+        run: >-
+          ./mvnw install -B -V
+          -PskipBundlePlugin,minimal-fix-latest
+          -Dmaven.javadoc.skip=true
+          -Dsurefire.failIfNoSpecifiedTests=false
+          '-Dtest=OrdinaryMessageTimingTest,BatchMessageContractTest,FieldMapTest,SessionSettingsTest,JdbcStoreTest,JdbcStoreLegacyTest,SingleThreadedEventHandlingStrategyTest#testStartStop+testMultipleStartStop+shouldCleanUpAcceptorQFJMessageProcessorThreadAfterStop+shouldCleanUpInitiatorQFJMessageProcessorThreadAfterStop+shouldCreateCorrectTypeOfQueueTracker,SessionTest#testLogonNotMarkedAsSentWhenMessageStorePersistFails,FIXMessageDecoderTest#testSimpleMessage+testSplitMessage+testSplitMessageFixt+testMultipleMessagesInBuffer'
+          -pl quickfixj-core -am
