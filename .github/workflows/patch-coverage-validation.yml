@@ -1,0 +1,64 @@
+name: Patch coverage validation
+on:
+  push:
+    branches: [validation/patch-coverage-driver-20261203]
+permissions:
+  contents: read
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - candidate: A03
+            ref: 6eb39262f6682949057d1d090caa65c0b050a182
+            tests: FieldMapTest
+          - candidate: A05a
+            ref: 84903f2ce8e75dba244548d2726cef875d2fe852
+            tests: SingleThreadedEventHandlingStrategyTest,ThreadPerSessionEventHandlingStrategyTest,WatermarkTrackerTest
+    name: Coverage ${{ matrix.candidate }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - name: Test exact candidate
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ matrix.ref }}"
+          ./mvnw install -B -V -PskipBundlePlugin,minimal-fix-latest -Dmaven.javadoc.skip=true -Dsurefire.failIfNoSpecifiedTests=false '-Dtest=${{ matrix.tests }}' -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false
+      - name: Assert complete coverage of changed conditions
+        env:
+          CANDIDATE: ${{ matrix.candidate }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          if os.environ["CANDIDATE"] == "A03":
+              targets = [("quickfixj-base", "quickfix", "FieldMap.java", "if (count instanceof StringField)")]
+          else:
+              targets = [("quickfixj-core", "quickfix/mina", n, "if (queueLowerWatermark >= 0 && queueUpperWatermark > 0)") for n in ("SingleThreadedEventHandlingStrategy.java", "ThreadPerSessionEventHandlingStrategy.java")]
+          for module, pkg, name, condition in targets:
+              source = Path(module) / "src/main/java" / pkg / name
+              matches = [i for i, line in enumerate(source.read_text().splitlines(), 1) if condition in line]
+              assert len(matches) == 1, (source, matches)
+              report = Path(module) / "target/site/jacoco/jacoco.xml"
+              xml = ET.parse(report)
+              line = xml.find(f".//package[@name='{pkg}']/sourcefile[@name='{name}']/line[@nr='{matches[0]}']")
+              assert line is not None, (source, matches)
+              print(f"{source}:{matches[0]}: {line.attrib}", flush=True)
+              assert int(line.attrib["mb"]) == 0 and int(line.attrib["cb"]) > 0 and int(line.attrib["mi"]) == 0, line.attrib
+          PY
+      - name: Preserve JaCoCo XML
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: jacoco-${{ matrix.candidate }}
+          path: '**/target/site/jacoco/jacoco.xml'
+          if-no-files-found: warn
