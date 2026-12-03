@@ -341,10 +341,11 @@ public class SingleThreadedEventHandlingStrategyTest {
         Mockito.when(session.getSessionID()).thenReturn(
                 new SessionID(FixVersions.BEGINSTRING_FIX44, "SENDER", "TARGET"));
         connector.addDynamicSession(session);
-        ehs = new SingleThreadedEventHandlingStrategy(connector, 256);
+        ehs = new SingleThreadedEventHandlingStrategy(connector, 64);
         java.util.concurrent.atomic.AtomicInteger processed = new java.util.concurrent.atomic.AtomicInteger();
         Mockito.doAnswer(invocation -> {
             if (invocation.getArgument(0) != EventHandlingStrategy.END_OF_STREAM) {
+                Thread.sleep(1);
                 processed.incrementAndGet();
             }
             return null;
