@@ -24,4 +24,5 @@ jobs:
           -Dmaven.javadoc.skip=true
           -Dsurefire.failIfNoSpecifiedTests=false
           '-Dtest=OrdinaryMessageTimingTest,BatchMessageContractTest,FieldMapTest,SessionSettingsTest,JdbcStoreTest,JdbcStoreLegacyTest,SingleThreadedEventHandlingStrategyTest#testStartStop+testMultipleStartStop+shouldCleanUpAcceptorQFJMessageProcessorThreadAfterStop+shouldCleanUpInitiatorQFJMessageProcessorThreadAfterStop+shouldCreateCorrectTypeOfQueueTracker,SessionTest#testLogonNotMarkedAsSentWhenMessageStorePersistFails,FIXMessageDecoderTest#testSimpleMessage+testSplitMessage+testSplitMessageFixt+testMultipleMessagesInBuffer'
-          -pl quickfixj-core -am
+          -Dhttp.keepAlive=false
+          -Dmaven.wagon.http.pool=false
