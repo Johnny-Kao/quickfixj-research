@@ -19,7 +19,7 @@ jobs:
           cache: maven
       - name: Baseline on same runner
         run: >-
-          ./mvnw install -B -V
+          ./mvnw install -B -V -pl quickfixj-orchestration,quickfixj-base -am
           -PskipBundlePlugin,minimal-fix-latest
           -Dmaven.javadoc.skip=true
           -Dsurefire.failIfNoSpecifiedTests=false
@@ -39,7 +39,7 @@ jobs:
           PY
       - name: Prototype on same runner
         run: >-
-          ./mvnw install -B -V
+          ./mvnw install -B -V -pl quickfixj-orchestration,quickfixj-base -am
           -PskipBundlePlugin,minimal-fix-latest
           -Dmaven.javadoc.skip=true
           -Dsurefire.failIfNoSpecifiedTests=false
@@ -49,4 +49,4 @@ jobs:
       - name: Restore baseline and repeat control
         run: |
           git restore quickfixj-base/src/main/java/quickfix/Message.java
-          ./mvnw install -B -V -PskipBundlePlugin,minimal-fix-latest -Dmaven.javadoc.skip=true -Dsurefire.failIfNoSpecifiedTests=false '-Dtest=ResearchDataTimingComparisonTest,BatchMessageContractTest' -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false
+          ./mvnw install -B -V -pl quickfixj-orchestration,quickfixj-base -am -PskipBundlePlugin,minimal-fix-latest -Dmaven.javadoc.skip=true -Dsurefire.failIfNoSpecifiedTests=false '-Dtest=ResearchDataTimingComparisonTest,BatchMessageContractTest' -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false
