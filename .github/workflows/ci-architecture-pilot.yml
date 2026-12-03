@@ -1,0 +1,148 @@
+name: CI architecture build-once pilot
+on:
+  push:
+    branches: [research/ci-architecture-20261204]
+    paths: ['.github/workflows/ci-architecture-pilot.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 6f20b7ed1f6b85c2bbe05d5ab6212c9766fd5602
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - name: Compile and install current reactor once
+        shell: bash
+        run: |
+          set -euo pipefail
+          start=$(date +%s)
+          ./mvnw install -B -V -DskipTests -Dmaven.javadoc.skip=true -PskipBundlePlugin,minimal-fix-latest -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false 2>&1 | tee build.log
+          echo "Build seconds: $(($(date +%s)-start))" | tee -a "$GITHUB_STEP_SUMMARY"
+          git rev-parse HEAD > source-sha
+          java -version > java-version.txt 2>&1
+          test -d quickfixj-core/target/test-classes
+          test -d quickfixj-core/target/classes
+      - name: Package same-commit test inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -czf core-target.tar.gz quickfixj-core/target
+          python3 - <<'PY'
+          import pathlib, tarfile, xml.etree.ElementTree as ET
+          ns = {'m':'http://maven.apache.org/POM/4.0.0'}
+          root = ET.parse('pom.xml').getroot()
+          version = root.findtext('m:version', namespaces=ns)
+          assert version and version.endswith('-SNAPSHOT'), version
+          local = pathlib.Path.home() / '.m2/repository'
+          entries = sorted((local/'org/quickfixj').glob('*/'+version))
+          assert entries, 'Missing installed project artifacts'
+          with tarfile.open('reactor-artifacts.tar.gz', 'w:gz') as out:
+              for p in entries:
+                  out.add(p, arcname=str(p.relative_to(local)))
+                  print(p.relative_to(local))
+          PY
+          sha256sum core-target.tar.gz reactor-artifacts.tar.gz source-sha java-version.txt > inputs.sha256
+          du -h core-target.tar.gz reactor-artifacts.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: exact-build-inputs
+          path: |
+            core-target.tar.gz
+            reactor-artifacts.tar.gz
+            source-sha
+            java-version.txt
+            inputs.sha256
+            build.log
+          compression-level: 0
+          if-no-files-found: error
+      - name: Preserve build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-failure
+          path: build.log
+          if-no-files-found: warn
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: standard-core
+            flags: '-DskipAT=true'
+          - shard: acceptance
+            flags: '-Dtest=AcceptanceTestSuite'
+          - shard: focused-feedback
+            flags: '-Dtest=SessionSettingsTest'
+    name: Pilot ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 6f20b7ed1f6b85c2bbe05d5ab6212c9766fd5602
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - uses: actions/download-artifact@v8
+        with:
+          name: exact-build-inputs
+          path: pilot-inputs
+      - name: Verify provenance and restore same-run outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd pilot-inputs && sha256sum -c inputs.sha256)
+          test "$(git rev-parse HEAD)" = "$(cat pilot-inputs/source-sha)"
+          java -version > current-java.txt 2>&1
+          diff -u pilot-inputs/java-version.txt current-java.txt
+          tar -xzf pilot-inputs/core-target.tar.gz
+          tar -xzf pilot-inputs/reactor-artifacts.tar.gz -C "$HOME/.m2/repository"
+          test -d quickfixj-core/target/test-classes
+      - name: Run native Surefire without recompiling
+        shell: bash
+        env:
+          FLAGS: ${{ matrix.flags }}
+        run: |
+          set -euo pipefail
+          start=$(date +%s)
+          ./mvnw -pl quickfixj-core -B -V -PskipBundlePlugin,minimal-fix-latest -Dmaven.javadoc.skip=true \
+            -Djava.util.logging.config.file="$GITHUB_WORKSPACE/quickfixj-core/src/test/resources/logging.properties" \
+            -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false -Dmaven.wagon.httpconnectionManager.ttlSeconds=120 \
+            $FLAGS jacoco:prepare-agent surefire:test jacoco:report 2>&1 | tee pilot-test.log
+          echo "Test seconds: $(($(date +%s)-start))" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Record executed test inventory
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import pathlib, xml.etree.ElementTree as ET
+          from collections import Counter
+          totals = Counter()
+          reports = sorted(pathlib.Path('quickfixj-core/target/surefire-reports').glob('TEST-*.xml'))
+          if not reports: raise SystemExit('No test reports')
+          for f in reports:
+              r = ET.parse(f).getroot()
+              totals.update({k: int(r.get(k, 0)) for k in ('tests','failures','errors','skipped')})
+              print(f'{f.name}: {r.get("tests")} tests, {r.get("time")}s')
+          print(dict(totals))
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pilot-${{ matrix.shard }}
+          path: |
+            pilot-test.log
+            quickfixj-core/target/surefire-reports/**
+            quickfixj-core/target/jacoco.exec
+            quickfixj-core/target/site/jacoco/jacoco.xml
+          if-no-files-found: warn
