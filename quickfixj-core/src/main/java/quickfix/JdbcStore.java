@@ -289,6 +289,8 @@ class JdbcStore implements MessageStore {
                 } finally {
                     JdbcUtil.close(sessionID, update);
                 }
+            } else {
+                throw new IOException(ex.getMessage(), ex);
             }
         } finally {
             JdbcUtil.close(sessionID, insert);
