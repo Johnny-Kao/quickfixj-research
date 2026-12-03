@@ -23,19 +23,19 @@ public class ResearchDataTimingComparisonTest {
                     message.setString(96, payload);
                     String serialized = message.toString();
                     ValidationSettings settings = new ValidationSettings();
-                    double[] times = new double[5];
-                    for (int round = -3; round < times.length; round++) {
+                    double[] times = new double[7];
+                    for (int round = -8; round < times.length; round++) {
                         long start = System.nanoTime();
-                        for (int i = 0; i < 20000; i++) {
+                        for (int i = 0; i < 50000; i++) {
                             Message parsed = new Message(serialized, dictionary, settings, false);
                             assertEquals(payload, parsed.getString(96));
                         }
-                        double elapsed = (System.nanoTime() - start) / 20000.0;
+                        double elapsed = (System.nanoTime() - start) / 50000.0;
                         if (round >= 0) times[round] = elapsed;
                     }
                     Arrays.sort(times);
                     System.out.println("DATA_COMPARISON " + charset + " chars=" + payload.length()
-                            + " median_ns=" + times[2] + " rounds=" + Arrays.toString(times));
+                            + " median_ns=" + times[times.length / 2] + " rounds=" + Arrays.toString(times));
                 }
             }
         } finally {
