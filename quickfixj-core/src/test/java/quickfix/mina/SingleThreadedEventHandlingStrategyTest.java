@@ -317,6 +317,23 @@ public class SingleThreadedEventHandlingStrategyTest {
                 QueueTracker.class) instanceof WatermarkTracker);
     }
 
+    @Test(timeout = 30000)
+    public void testRepeatedGracefulStopPreservesPendingMessages() throws Exception {
+        SessionConnector connector = new SessionConnectorUnderTest(new SessionSettings(), sessionFactory);
+        ehs = new SingleThreadedEventHandlingStrategy(connector, 1000);
+        for (int cycle = 0; cycle < 10; cycle++) {
+            quickfix.Session session = Mockito.mock(quickfix.Session.class);
+            ehs.blockInThread();
+            for (int i = 0; i < 40; i++) {
+                ehs.onMessage(session, new quickfix.Message());
+            }
+            ehs.stopHandlingMessages(true);
+            Mockito.verify(session, Mockito.times(40)).next(Mockito.any(quickfix.Message.class));
+            Assert.assertEquals(0, ehs.getQueueSize());
+            assertQFJMessageProcessorThreads(0);
+        }
+    }
+
     private SocketAcceptor createAcceptor(int i) throws ConfigError {
         Map<Object, Object> acceptorProperties = new HashMap<>();
         acceptorProperties.put("ConnectionType", "acceptor");
