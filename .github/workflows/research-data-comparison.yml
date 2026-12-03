@@ -1,8 +1,8 @@
-name: Research DATA repeated comparison
+name: Research DATA representative comparison
 on:
   push:
     branches:
-      - research/data-repeat-20261203
+      - research/data-representative-20261203
   workflow_dispatch:
 permissions:
   contents: read
