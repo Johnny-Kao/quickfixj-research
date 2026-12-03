@@ -188,6 +188,24 @@ public class JdbcStoreTest extends AbstractMessageStoreTest {
         return JdbcStore.class;
     }
 
+    public void testWriteReportsDatabaseConnectionFailure() throws Exception {
+        JdbcStoreFactory factory = getMessageStoreFactory(null, null);
+        DataSource source = org.mockito.Mockito.mock(DataSource.class);
+        org.mockito.Mockito.when(source.getConnection())
+                .thenAnswer(invocation -> getTestDataSource().getConnection());
+        factory.setDataSource(source);
+        MessageStore store = factory.create(getSessionID());
+        org.mockito.Mockito.doThrow(new SQLException("Test connection failure"))
+                .when(source).getConnection();
+
+        try {
+            store.set(1, "MESSAGE1");
+            fail("Expected IOException on database connection failure");
+        } catch (IOException expected) {
+            assertTrue(expected.getCause() instanceof SQLException);
+        }
+    }
+
     public void testMessageUpdate() throws Exception {
         JdbcStore store = (JdbcStore) getMessageStoreFactory().create(getSessionID());
         store.reset();

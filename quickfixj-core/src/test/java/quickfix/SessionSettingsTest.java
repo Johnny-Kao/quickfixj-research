@@ -343,6 +343,17 @@ public class SessionSettingsTest {
     }
 
     @Test
+    public void testVariableInterpolationPreservesWindowsPath() throws Exception {
+        final Properties properties = new Properties();
+        final String path = "C:\\quickfixj\\store";
+        properties.setProperty("store.path", path);
+        final SessionSettings settings = new SessionSettings();
+        settings.setVariableValues(properties);
+        settings.setString("FileStorePath", "${store.path}");
+        assertEquals(path, settings.getString("FileStorePath"));
+    }
+
+    @Test
     public void testVariableInterpolationWithCustomPropsForSessionIdFromInputStream() throws Exception {
         System.setProperty("test.2", "BAR");
         final Properties properties = new Properties(System.getProperties());
