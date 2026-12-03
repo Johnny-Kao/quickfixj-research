@@ -959,7 +959,8 @@ public class Message extends FieldMap {
             // (we avoid re-encoding when the chars length equals the bytes length, e.g. ASCII text,
             // by assuming the chars length is always smaller than the encoded bytes length)
             while (sohOffset - equalsOffset - 1 < fieldLength
-                    && messageData.substring(equalsOffset + 1, sohOffset).getBytes(CharsetSupport.getCharsetInstance()).length < fieldLength) {
+                    && (CharsetSupport.isStringEquivalent()
+                    || messageData.substring(equalsOffset + 1, sohOffset).getBytes(CharsetSupport.getCharsetInstance()).length < fieldLength)) {
                 sohOffset = messageData.indexOf('\001', sohOffset + 1);
                 if (sohOffset == -1) {
                     throw MessageUtils.newInvalidMessageException("SOH not found at end of field: " + tag + " in " + messageData, this);
