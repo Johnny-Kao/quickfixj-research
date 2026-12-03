@@ -1,0 +1,71 @@
+name: Staging changed-line coverage
+on:
+  push:
+    branches: [validation/ss01-a05b-coverage-20261204]
+permissions:
+  contents: read
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - candidate: SS01
+            ref: 8311b42c024f14f67579e9eb487dac3ec3c20a7b
+            tests: SessionSettingsTest
+            path: quickfixj-core/src/main/java/quickfix/SessionSettings.java
+          - candidate: A05b
+            ref: 9871b2402b5a964c59c1a299372ac68772853b58
+            tests: SingleThreadedEventHandlingStrategyTest
+            path: quickfixj-core/src/main/java/quickfix/mina/SingleThreadedEventHandlingStrategy.java
+    name: Coverage ${{ matrix.candidate }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref }}
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - name: Native test on exact staging head
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ matrix.ref }}"
+          ./mvnw install -B -V -Dmaven.javadoc.skip=true -PskipBundlePlugin,minimal-fix-latest -Dsurefire.failIfNoSpecifiedTests=false '-Dtest=${{ matrix.tests }}' -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false
+      - name: Verify changed-line and branch coverage
+        env:
+          SOURCE: ${{ matrix.path }}
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          source = Path(os.environ["SOURCE"])
+          diff = subprocess.check_output(["git", "diff", "--unified=0", "6f20b7ed1f6b85c2bbe05d5ab6212c9766fd5602", "HEAD", "--", str(source)], text=True)
+          changed = set()
+          for line in diff.splitlines():
+              if line.startswith("@@"):
+                  m = re.search(r"\+(\d+)(?:,(\d+))?", line)
+                  start, count = int(m[1]), int(m[2]) if m[2] is not None else 1
+                  changed.update(range(start, start+count))
+          pkg = str(source.parent).split("src/main/java/", 1)[1]
+          report = ET.parse("quickfixj-core/target/site/jacoco/jacoco.xml")
+          lines = report.findall(f".//package[@name='{pkg}']/sourcefile[@name='{source.name}']/line")
+          tested = [l.attrib for l in lines if int(l.attrib["nr"]) in changed]
+          assert tested, "no changed executable lines found in coverage report"
+          for l in tested:
+              print(f"{source}:{l['nr']}: {l}", flush=True)
+          partial = [l for l in tested if int(l["mi"]) or int(l["mb"])]
+          print(f"Fully covered changed executable lines: {len(tested)-len(partial)}/{len(tested)}; missing branches: {sum(int(l['mb']) for l in tested)}")
+          assert not partial, partial
+          PY
+      - name: Preserve coverage XML
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: jacoco-${{ matrix.candidate }}
+          path: quickfixj-core/target/site/jacoco/jacoco.xml
+          if-no-files-found: warn
