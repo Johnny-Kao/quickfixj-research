@@ -1,0 +1,52 @@
+name: Research DATA paired comparison
+on:
+  push:
+    branches:
+      - research/data-comparison-20261203
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  data-comparison:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - name: Baseline on same runner
+        run: >-
+          ./mvnw install -B -V
+          -PskipBundlePlugin,minimal-fix-latest
+          -Dmaven.javadoc.skip=true
+          -Dsurefire.failIfNoSpecifiedTests=false
+          '-Dtest=ResearchDataTimingComparisonTest,BatchMessageContractTest'
+          -Dhttp.keepAlive=false
+          -Dmaven.wagon.http.pool=false
+      - name: Apply research-only DATA parsing performance prototype
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("quickfixj-base/src/main/java/quickfix/Message.java")
+          s = p.read_text()
+          old = "&& messageData.substring(equalsOffset + 1, sohOffset).getBytes(CharsetSupport.getCharsetInstance()).length < fieldLength)"
+          new = "&& (CharsetSupport.isStringEquivalent() || messageData.substring(equalsOffset + 1, sohOffset).getBytes(CharsetSupport.getCharsetInstance()).length < fieldLength))"
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, new))
+          PY
+      - name: Prototype on same runner
+        run: >-
+          ./mvnw install -B -V
+          -PskipBundlePlugin,minimal-fix-latest
+          -Dmaven.javadoc.skip=true
+          -Dsurefire.failIfNoSpecifiedTests=false
+          '-Dtest=ResearchDataTimingComparisonTest,BatchMessageContractTest'
+          -Dhttp.keepAlive=false
+          -Dmaven.wagon.http.pool=false
+      - name: Restore baseline and repeat control
+        run: |
+          git restore quickfixj-base/src/main/java/quickfix/Message.java
+          ./mvnw install -B -V -PskipBundlePlugin,minimal-fix-latest -Dmaven.javadoc.skip=true -Dsurefire.failIfNoSpecifiedTests=false '-Dtest=ResearchDataTimingComparisonTest,BatchMessageContractTest' -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false
