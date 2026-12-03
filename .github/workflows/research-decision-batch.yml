@@ -1,0 +1,57 @@
+name: Research decision batch
+on:
+  push:
+    branches:
+      - research/decision-batch-20261203
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - name: Native contracts and loopback transport
+        run: >-
+          ./mvnw install -B -V
+          -PskipBundlePlugin,minimal-fix-latest
+          -Dmaven.javadoc.skip=true
+          -Dsurefire.failIfNoSpecifiedTests=false
+          '-Dtest=ResearchDecisionMessageTest#clonePreservesOriginalMarketDataAcrossRoundTrip,ResearchDecisionQueueTest,SingleThreadedEventHandlingStrategyTest#testGracefulStopDrainsPendingApplicationMessages,WatermarkTrackerTest,ThreadPerSessionEventHandlingStrategyTest#shouldCreateCorrectTypeOfQueueTracker,SessionSettingsTest,JdbcStoreTest,JdbcStoreLegacyTest,SessionTest#testLogonNotMarkedAsSentWhenMessageStorePersistFails,FIXMessageDecoderTest,SocketAcceptorTest,SocketInitiatorTest'
+          -Dhttp.keepAlive=false
+          -Dmaven.wagon.http.pool=false
+  comparison:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - name: Paired ordinary DATA parsing comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_file=quickfixj-base/src/main/java/quickfix/Message.java
+          for variant in baseline candidate candidate baseline; do
+            if [ "$variant" = baseline ]; then
+              git show aa586c3a384f05c80b1d751a89b8e8b253606a35:"$source_file" > "$source_file"
+            else
+              git show HEAD:"$source_file" > "$source_file"
+            fi
+            echo "=== DATA benchmark: $variant ==="
+            ./mvnw -B -V -pl quickfixj-base -am clean test \
+              -PskipBundlePlugin,minimal-fix-latest \
+              -Dmaven.javadoc.skip=true \
+              -Dsurefire.failIfNoSpecifiedTests=false \
+              '-Dtest=ResearchDecisionMessageTest#ordinaryDataRoundTripsAndTiming' \
+              -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false
+          done
