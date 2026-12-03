@@ -1,0 +1,45 @@
+package quickfix;
+
+import org.junit.Test;
+import org.quickfixj.CharsetSupport;
+import java.util.Arrays;
+import static org.junit.Assert.assertEquals;
+
+public class ResearchDataTimingComparisonTest {
+    @Test
+    public void compareValidDataRoundTrips() throws Exception {
+        String previous = CharsetSupport.getCharset();
+        try {
+            DataDictionary dictionary = DataDictionaryTest.getDictionary();
+            for (String charset : new String[]{"ISO-8859-1", "UTF-8"}) {
+                CharsetSupport.setCharset(charset);
+                for (String payload : new String[]{"Sample application data", "Sample application data\001part two é"}) {
+                    Message message = new Message();
+                    message.getHeader().setString(8, "FIX.4.4");
+                    message.getHeader().setString(35, "A");
+                    message.setInt(98, 0);
+                    message.setInt(108, 30);
+                    message.setInt(95, payload.getBytes(CharsetSupport.getCharsetInstance()).length);
+                    message.setString(96, payload);
+                    String serialized = message.toString();
+                    ValidationSettings settings = new ValidationSettings();
+                    double[] times = new double[5];
+                    for (int round = -3; round < times.length; round++) {
+                        long start = System.nanoTime();
+                        for (int i = 0; i < 20000; i++) {
+                            Message parsed = new Message(serialized, dictionary, settings, false);
+                            assertEquals(payload, parsed.getString(96));
+                        }
+                        double elapsed = (System.nanoTime() - start) / 20000.0;
+                        if (round >= 0) times[round] = elapsed;
+                    }
+                    Arrays.sort(times);
+                    System.out.println("DATA_COMPARISON " + charset + " chars=" + payload.length()
+                            + " median_ns=" + times[2] + " rounds=" + Arrays.toString(times));
+                }
+            }
+        } finally {
+            CharsetSupport.setCharset(previous);
+        }
+    }
+}
