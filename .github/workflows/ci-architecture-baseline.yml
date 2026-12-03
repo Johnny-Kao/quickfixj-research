@@ -1,0 +1,66 @@
+name: CI architecture baseline
+on:
+  push:
+    branches: [research/ci-architecture-20261204]
+    paths: ['.github/workflows/ci-architecture-baseline.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: full
+            flags: ''
+          - mode: skip-acceptance
+            flags: '-DskipAT=true'
+          - mode: build-only
+            flags: '-DskipTests'
+    name: Baseline ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 6f20b7ed1f6b85c2bbe05d5ab6212c9766fd5602
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - name: Run native Maven baseline
+        shell: bash
+        env:
+          MODE: ${{ matrix.mode }}
+          FLAGS: ${{ matrix.flags }}
+        run: |
+          set -o pipefail
+          start=$(date +%s)
+          ./mvnw install -B -V -Dmaven.javadoc.skip=true -PskipBundlePlugin,minimal-fix-latest \
+            -Djava.util.logging.config.file="$GITHUB_WORKSPACE/quickfixj-core/src/test/resources/logging.properties" \
+            -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false -Dmaven.wagon.httpconnectionManager.ttlSeconds=120 \
+            $FLAGS 2>&1 | tee maven-baseline.log
+          echo "Mode $MODE: $(($(date +%s)-start)) seconds" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Record executed test inventory
+        if: always()
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import pathlib, xml.etree.ElementTree as ET
+          from collections import Counter
+          totals = Counter()
+          for f in sorted(pathlib.Path('.').glob('**/target/surefire-reports/TEST-*.xml')):
+              r = ET.parse(f).getroot()
+              totals.update({k: int(r.get(k, 0)) for k in ('tests','failures','errors','skipped')})
+              print(f'{f}: {r.get("tests")} tests, {r.get("time")}s')
+          print(dict(totals))
+          PY
+      - name: Keep native test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: baseline-${{ matrix.mode }}
+          path: |
+            maven-baseline.log
+            **/target/surefire-reports/**
+          if-no-files-found: warn
