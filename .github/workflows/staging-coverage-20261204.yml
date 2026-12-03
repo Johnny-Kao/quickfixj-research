@@ -12,12 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - candidate: SS01
-            ref: 8311b42c024f14f67579e9eb487dac3ec3c20a7b
-            tests: SessionSettingsTest
-            path: quickfixj-core/src/main/java/quickfix/SessionSettings.java
           - candidate: A05b
-            ref: 9871b2402b5a964c59c1a299372ac68772853b58
+            ref: f4085b6ca6987a8f7a9adf75b2b94103af9ff586
             tests: SingleThreadedEventHandlingStrategyTest
             path: quickfixj-core/src/main/java/quickfix/mina/SingleThreadedEventHandlingStrategy.java
     name: Coverage ${{ matrix.candidate }}
