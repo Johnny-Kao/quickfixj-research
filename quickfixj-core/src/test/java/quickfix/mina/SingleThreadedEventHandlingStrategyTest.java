@@ -322,6 +322,35 @@ public class SingleThreadedEventHandlingStrategyTest {
                 QueueTracker.class) instanceof WatermarkTracker);
     }
 
+    @Test(timeout = 15000)
+    public void testGracefulStopDrainsPendingApplicationMessages() throws Exception {
+        SessionConnector connector = new SessionConnectorUnderTest(new SessionSettings(), sessionFactory);
+        ehs = new SingleThreadedEventHandlingStrategy(connector, 1000);
+        quickfix.Session session = Mockito.mock(quickfix.Session.class);
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        quickfix.Message first = new quickfix.Message();
+        Mockito.doAnswer(invocation -> {
+            entered.countDown();
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            return null;
+        }).when(session).next(first);
+        ehs.blockInThread();
+        try {
+            ehs.onMessage(session, first);
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            for (int i = 0; i < 20; i++) {
+                ehs.onMessage(session, new quickfix.Message());
+            }
+            ehs.stopHandlingMessages(false);
+        } finally {
+            release.countDown();
+        }
+        ehs.stopHandlingMessages(true);
+        Mockito.verify(session, Mockito.times(21)).next(Mockito.any(quickfix.Message.class));
+        Assert.assertEquals(0, ehs.getQueueSize());
+    }
+
     private SocketAcceptor createAcceptor(int i) throws ConfigError {
         Map<Object, Object> acceptorProperties = new HashMap<>();
         acceptorProperties.put("ConnectionType", "acceptor");
