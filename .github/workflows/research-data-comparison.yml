@@ -1,8 +1,8 @@
-name: Research DATA paired comparison
+name: Research DATA repeated comparison
 on:
   push:
     branches:
-      - research/data-comparison-20261203
+      - research/data-repeat-20261203
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,17 +17,13 @@ jobs:
           distribution: corretto
           java-version: '21'
           cache: maven
-      - name: Baseline on same runner
-        run: >-
-          ./mvnw install -B -V -pl quickfixj-orchestration,quickfixj-base -am
-          -PskipBundlePlugin,minimal-fix-latest
-          -Dmaven.javadoc.skip=true
-          -Dsurefire.failIfNoSpecifiedTests=false
-          '-Dtest=ResearchDataTimingComparisonTest,BatchMessageContractTest'
-          -Dhttp.keepAlive=false
-          -Dmaven.wagon.http.pool=false
-      - name: Apply research-only DATA parsing performance prototype
+      - name: Repeat alternating measurements on the same runner
+        shell: bash
         run: |
+          set -euo pipefail
+          for variant in baseline prototype prototype baseline baseline prototype; do
+            git restore quickfixj-base/src/main/java/quickfix/Message.java
+            if [ "$variant" = prototype ]; then
           python3 - <<'PY'
           from pathlib import Path
           p = Path("quickfixj-base/src/main/java/quickfix/Message.java")
@@ -37,16 +33,8 @@ jobs:
           assert s.count(old) == 1
           p.write_text(s.replace(old, new))
           PY
-      - name: Prototype on same runner
-        run: >-
-          ./mvnw install -B -V -pl quickfixj-orchestration,quickfixj-base -am
-          -PskipBundlePlugin,minimal-fix-latest
-          -Dmaven.javadoc.skip=true
-          -Dsurefire.failIfNoSpecifiedTests=false
-          '-Dtest=ResearchDataTimingComparisonTest,BatchMessageContractTest'
-          -Dhttp.keepAlive=false
-          -Dmaven.wagon.http.pool=false
-      - name: Restore baseline and repeat control
-        run: |
+            fi
+            echo "=== DATA benchmark: $variant ==="
+            ./mvnw install -B -V -pl quickfixj-orchestration,quickfixj-base -am -PskipBundlePlugin,minimal-fix-latest -Dmaven.javadoc.skip=true -Dsurefire.failIfNoSpecifiedTests=false '-Dtest=ResearchDataTimingComparisonTest,BatchMessageContractTest' -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false
+          done
           git restore quickfixj-base/src/main/java/quickfix/Message.java
-          ./mvnw install -B -V -pl quickfixj-orchestration,quickfixj-base -am -PskipBundlePlugin,minimal-fix-latest -Dmaven.javadoc.skip=true -Dsurefire.failIfNoSpecifiedTests=false '-Dtest=ResearchDataTimingComparisonTest,BatchMessageContractTest' -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false
