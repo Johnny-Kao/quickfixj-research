@@ -41,6 +41,7 @@ public class SingleThreadedEventHandlingStrategy implements EventHandlingStrateg
     private final BlockingQueue<SessionMessageEvent> eventQueue;
     private final QueueTracker<SessionMessageEvent> queueTracker;
     private final SessionConnector sessionConnector;
+    private final Object lifecycleLock = new Object();
     private volatile ThreadAdapter messageProcessingThread;
     private volatile boolean isStopped;
     private Executor executor;
@@ -167,8 +168,10 @@ public class SingleThreadedEventHandlingStrategy implements EventHandlingStrateg
         }
     }
 
-    private synchronized void startHandlingMessages() {
-        isStopped = false;
+    private void startHandlingMessages() {
+        synchronized (lifecycleLock) {
+            isStopped = false;
+        }
     }
 
     /**
@@ -177,11 +180,13 @@ public class SingleThreadedEventHandlingStrategy implements EventHandlingStrateg
      * 
      * It is advised to call stopHandlingMessages(true) instead of this method.
      */
-    public synchronized void stopHandlingMessages() {
-        for (Session session : sessionConnector.getSessionMap().values()) {
-            onMessage(session, END_OF_STREAM);
+    public void stopHandlingMessages() {
+        synchronized (lifecycleLock) {
+            for (Session session : sessionConnector.getSessionMap().values()) {
+                onMessage(session, END_OF_STREAM);
+            }
+            isStopped = true;
         }
-        isStopped = true;
     }
 
     /**
