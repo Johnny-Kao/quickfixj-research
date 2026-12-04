@@ -21,7 +21,7 @@ permissions:
   contents: read
 jobs:
   execute:
-    name: ${{ inputs.lane }} / ${{ inputs.os }} / Java ${{ inputs.java }}
+    name: Maven
     runs-on: ${{ inputs.os }}
     timeout-minutes: ${{ inputs.timeout }}
     steps:
@@ -65,7 +65,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: tests-${{ inputs.os }}-${{ inputs.java }}-${{ inputs.lane }}
-          path: ci-results/
+          path: |
+            ci-results/
+            **/target/surefire-reports/
           if-no-files-found: warn
       - name: Collect coverage inputs
         if: inputs.coverage
@@ -77,6 +79,6 @@ jobs:
         if: inputs.coverage
         uses: actions/upload-artifact@v7
         with:
-          name: coverage-${{ inputs.lane }}
+          name: coverage-input-${{ inputs.lane }}
           path: ci-coverage/
           if-no-files-found: error
