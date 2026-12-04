@@ -40,15 +40,16 @@ def maven_command(args):
     return wrapper() + COMMON + args
 
 
-def reports(root):
-    # Snapshot original reports only; never walk an artifact output directory.
-    return sorted(root.glob("**/target/surefire-reports/TEST-*.xml"))
+def reports(root, exclude=None):
+    # Snapshot original reports only; never include the report output directory.
+    return sorted(p for p in root.glob("**/target/surefire-reports/TEST-*.xml")
+                  if exclude is None or not p.is_relative_to(exclude))
 
 
-def report_results(root):
+def report_results(root, exclude=None):
     totals = Counter(tests=0, passed=0, failed=0, errors=0, skipped=0)
     failures = []
-    for path in reports(root):
+    for path in reports(root, exclude):
         suite = ET.parse(path).getroot()
         entries = suite.findall("testcase")
         if len(entries) != int(suite.attrib["tests"]):
@@ -70,8 +71,9 @@ def classify(outcome, stages, totals):
     if outcome in ("cancelled", "skipped"):
         return outcome.upper()
     if outcome == "success":
-        return "PASS" if stages and totals["tests"] and not (
-            totals["failed"] or totals["errors"]) else "EVIDENCE_FAILED"
+        return "PASS" if (stages and all(s["exit"] == 0 for s in stages)
+                          and totals["tests"] > totals.get("skipped", 0)
+                          and not (totals["failed"] or totals["errors"])) else "EVIDENCE_FAILED"
     if not stages:
         return "SETUP_OR_START_FAILED"
     if stages[-1]["exit"] != 0:
@@ -95,7 +97,8 @@ def run_lane(lane, output):
         command = maven_command(args)
         start = time.monotonic()
         print(f"::group::{stage}: {lane}", flush=True)
-        print(shlex.join(command), flush=True)
+        display = subprocess.list2cmdline(command) if os.name == "nt" else shlex.join(command)
+        print(display, flush=True)
         with (output / f"{stage}.log").open("w", encoding="utf-8") as log:
             proc = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True,
@@ -106,7 +109,7 @@ def run_lane(lane, output):
             code = proc.wait()
         stages.append({"stage": stage, "exit": code,
                        "seconds": round(time.monotonic() - start, 2),
-                       "arguments": args})
+                       "arguments": args, "command": display})
         write_json(output / "stages.json", stages)
         print("::endgroup::", flush=True)
         if code:
@@ -115,7 +118,7 @@ def run_lane(lane, output):
 
 
 def summarize(lane, output, outcome):
-    totals, failures = report_results(ROOT)
+    totals, failures = report_results(ROOT, output)
     path = output / "stages.json"
     stages = json.loads(path.read_text()) if path.exists() else []
     status = classify(outcome, stages, totals)
@@ -139,7 +142,7 @@ def summarize(lane, output, outcome):
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
             f.write(text)
-    for path in reports(ROOT):
+    for path in reports(ROOT, output):
         dest = output / "reports" / path.relative_to(ROOT)
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, dest)
@@ -187,15 +190,16 @@ def coverage_report(mode, inputs, output):
     core_xml = output / CORE / "target/site/jacoco/jacoco.xml"
     if not core_xml.is_file():
         raise ValueError("Missing Core coverage XML")
-    if mode == "full":
-        return
-    acceptance = inputs / "coverage-acceptance"
-    a, b = [json.loads((p / "identity.json").read_text()) for p in (main, acceptance)]
-    if a != b or class_manifest(main / "classes") != a["classes"]:
-        raise ValueError("Source, JDK or Core class identity mismatch; coverage cannot be merged")
+    a = json.loads((main / "identity.json").read_text())
     current = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if current != a["source"]:
         raise ValueError("Coverage artifacts are not from this checkout")
+    if mode == "full":
+        return
+    acceptance = inputs / "coverage-acceptance"
+    b = json.loads((acceptance / "identity.json").read_text())
+    if a != b or class_manifest(main / "classes") != a["classes"]:
+        raise ValueError("Source, JDK or Core class identity mismatch; coverage cannot be merged")
     ns = {"m": "http://maven.apache.org/POM/4.0.0"}
     version = ET.parse(ROOT / "pom.xml").findtext("m:properties/m:jacoco-maven-plugin-version", namespaces=ns)
     if not version:
