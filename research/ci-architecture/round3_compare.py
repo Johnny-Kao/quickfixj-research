@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter
 import json
+import sys
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -39,7 +40,7 @@ def preflight(root):
         raise ValueError("Source commit or Java version mismatch")
     if not manifests["standard"] or any(m != manifests["standard"] for m in manifests.values()):
         raise ValueError("Core compiled class identities differ; coverage merge not permitted")
-    print("Source, JDK and Core class digests match across all lanes", flush=True)
+    print("Source, JDK and Core class digests match across all lanes", file=sys.stderr, flush=True)
     for p in paths.values():
         if not (p / "elapsed-seconds").is_file() or not (p / "jacoco.exec").stat().st_size:
             raise ValueError(f"Incomplete lane: {p}")
