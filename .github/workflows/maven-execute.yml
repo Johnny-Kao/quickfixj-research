@@ -53,7 +53,12 @@ jobs:
         env:
           LANE: ${{ inputs.lane }}
           MAVEN_OUTCOME: ${{ steps.maven.outcome }}
-        run: python .github/scripts/ci.py summary "$env:LANE" ci-results "$env:MAVEN_OUTCOME"
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          $outcome = $env:MAVEN_OUTCOME
+          if ($env:JOB_STATUS -eq "cancelled") { $outcome = "cancelled" }
+          elseif (-not $outcome -or $outcome -eq "skipped") { $outcome = "failure" }
+          python .github/scripts/ci.py summary "$env:LANE" ci-results "$outcome"
         shell: pwsh
       - name: Upload test logs and reports
         if: always()
