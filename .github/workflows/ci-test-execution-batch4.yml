@@ -1,0 +1,131 @@
+name: CI test execution batch 4
+on:
+  push:
+    branches: [research/ci-test-execution-batch4-20261204]
+    paths:
+      - '.github/workflows/ci-test-execution-batch4.yml'
+      - 'research/ci-architecture/screen-batch4.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: |
+          bash -n research/ci-architecture/screen-batch4.sh
+          python .github/scripts/test_ci.py
+  producer:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - run: bash research/ci-architecture/screen-batch4.sh producer
+      - uses: actions/upload-artifact@v7
+        with:
+          name: batch4-build
+          path: build-bundle/
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: batch4-producer-evidence
+          path: batch4-evidence/
+  consumers:
+    needs: producer
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        lane: [rest, ssl-concurrent, acceptance-0, acceptance-1]
+    name: Batch 4 / ${{ matrix.lane }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - uses: actions/download-artifact@v8
+        with:
+          name: batch4-build
+          path: build-bundle
+      - name: Run isolated native suites
+        env:
+          MODE: ${{ matrix.lane }}
+        run: bash research/ci-architecture/screen-batch4.sh "$MODE"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: batch4-evidence-${{ matrix.lane }}
+          path: batch4-evidence/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: batch4-native-reports-${{ matrix.lane }}
+          path: |
+            quickfixj-core/target/surefire-reports/
+            quickfixj-core/target/site/jacoco/jacoco.xml
+            quickfixj-core/target/jacoco.exec
+          if-no-files-found: warn
+  audit:
+    needs: consumers
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: batch4-evidence-*
+          path: candidate
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: '47350408016'
+          name: batch3-evidence-slim-standard
+          path: baseline/standard
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: '47350408016'
+          name: batch3-evidence-slim-acceptance
+          path: baseline/acceptance
+      - name: Compare exact named test multiplicities
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from collections import Counter
+          import json
+          from pathlib import Path
+          def load(p):
+              return Counter(tuple(x) for x in json.loads(Path(p).read_text()))
+          def check(label, actual, expected, count):
+              print(label, 'actual', actual.total(), 'expected', expected.total())
+              print('missing', list((expected - actual).items())[:20])
+              print('extra', list((actual - expected).items())[:20])
+              assert actual == expected and expected.total() == count
+          std = load('candidate/batch4-evidence-rest/rest.json')
+          std += load('candidate/batch4-evidence-ssl-concurrent/disconnect-1.json')
+          std += load('candidate/batch4-evidence-ssl-concurrent/ssl.json')
+          check('standard', std, load('baseline/standard/standard.json'), 767)
+          acc = load('candidate/batch4-evidence-acceptance-0/acceptance-0.json')
+          acc += load('candidate/batch4-evidence-acceptance-1/acceptance-1.json')
+          check('acceptance', acc, load('baseline/acceptance/acceptance.json'), 960)
+          print('Exact Core inventory PASS: 1727 native test executions')
+          PY
