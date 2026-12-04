@@ -22,6 +22,17 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  ci-contract:
+    name: CI infrastructure tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python .github/scripts/test_ci.py
+
   test:
     strategy:
       fail-fast: false
@@ -79,24 +90,26 @@ jobs:
 
   result:
     name: CI result
-    needs: [test, coverage]
+    needs: [ci-contract, test, coverage]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Report required checks
         env:
+          CONTRACT: ${{ needs.ci-contract.result }}
           TESTS: ${{ needs.test.result }}
           COVERAGE: ${{ needs.coverage.result }}
         run: |
           {
             echo "## Required CI checks"
+            echo "- CI infrastructure: $CONTRACT"
             echo "- Native test matrix: $TESTS"
             echo "- Coverage: $COVERAGE"
           } >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$TESTS" == success && "$COVERAGE" == success ]]; then
+          if [[ "$CONTRACT" == success && "$TESTS" == success && "$COVERAGE" == success ]]; then
             echo "PASS: all required checks succeeded" | tee -a "$GITHUB_STEP_SUMMARY"
           else
-            echo "::error::CI incomplete or failed: tests=$TESTS coverage=$COVERAGE"
+            echo "::error::CI incomplete or failed: infrastructure=$CONTRACT tests=$TESTS coverage=$COVERAGE"
             echo "FAIL: required checks did not all succeed" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
