@@ -338,7 +338,20 @@ public class AcceptanceTestSuite {
         acceptanceTests.addTest(new AcceptanceTestServerSetUp(new AcceptanceTestSuite("validateChecksum", true, validateChecksumProperties)));
         acceptanceTests.addTest(new AcceptanceTestServerSetUp(new AcceptanceTestSuite("validateChecksum", false, validateChecksumProperties)));
 
-        return acceptanceTests;
+        // Research-only execution grouping. Default remains the complete native suite.
+        String shard = System.getProperty("ci.acceptance.shard");
+        if (shard == null) {
+            return acceptanceTests;
+        }
+        if (!"0".equals(shard) && !"1".equals(shard)) {
+            throw new IllegalArgumentException("Unsupported acceptance shard: " + shard);
+        }
+        int index = Integer.parseInt(shard);
+        TestSuite selected = new TestSuite(acceptanceTests.getName());
+        for (int i = index; i < acceptanceTests.testCount(); i += 2) {
+            selected.addTest(acceptanceTests.testAt(i));
+        }
+        return selected;
     }
 
     public Map<Object, Object> getOverridenProperties() {
