@@ -30,7 +30,7 @@ jobs:
           mkdir -p evidence
           git rev-parse HEAD > evidence/source-sha
           java -version > evidence/java-version 2>&1
-          common=(-B -V -Dmaven.javadoc.skip=true -PskipBundlePlugin,minimal-fix-latest "-Djava.util.logging.config.file=$PWD/quickfixj-core/src/test/resources/logging.properties" -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false -Dmaven.wagon.httpconnectionManager.ttlSeconds=120)
+          common=(-B -V -Dmaven.javadoc.skip=true '-PskipBundlePlugin,minimal-fix-latest' "-Djava.util.logging.config.file=$PWD/quickfixj-core/src/test/resources/logging.properties" -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false -Dmaven.wagon.httpconnectionManager.ttlSeconds=120)
           start=$(date +%s)
           case "$LANE" in
             baseline-a|baseline-b)
