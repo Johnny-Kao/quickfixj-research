@@ -1,8 +1,11 @@
 name: CI architecture round 2 native equivalence
 on:
+  workflow_dispatch:
   push:
     branches: [research/ci-architecture-20261204]
-    paths: ['.github/workflows/ci-architecture-round2.yml']
+    paths:
+      - '.github/workflows/ci-architecture-round2.yml'
+      - 'research/ci-architecture/native_experiment.py'
 permissions:
   contents: read
 jobs:
