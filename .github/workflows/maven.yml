@@ -9,7 +9,7 @@ on:
         options: [split, full]
         default: split
   push:
-    branches: [master, 2.3.x, research/ci-execution-efficiency-20261204]
+    branches: [master, 2.3.x]
   pull_request:
     types: [reopened, opened, synchronize]
 
