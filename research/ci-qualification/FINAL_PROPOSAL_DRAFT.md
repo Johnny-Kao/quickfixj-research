@@ -1,31 +1,84 @@
-# Proposal: split QuickFIX/J's Java CI without reducing the required tests
+# Proposal: Making QuickFIX/J CI faster and easier to maintain
 
-I've been looking at whether we can shorten the time spent waiting for the Java test jobs without making CI harder to maintain.
+## 1. Why reconsider the current CI?
 
-The existing workflow runs the entire Maven reactor on each OS/JDK combination. The acceptance suite accounts for a substantial part of that work. I tried running the normal reactor tests and the acceptance suite as independent jobs, with both still required.
+While contributing to QuickFIX/J, I often found myself waiting tens of minutes for CI, sometimes only to have to rerun a failed job. This made me wonder whether the feedback cycle could be improved without compromising test coverage or adding maintenance overhead.
 
-The result is a small reference implementation, rather than a proposal to introduce a new CI framework. Maven still discovers and runs the tests, GitHub Actions owns the matrix and scheduling, and JaCoCo handles coverage. The workflow has a manual full-reactor mode for fallback.
+After reviewing the current workflow and previous efforts, including #1022, #1112, #1268 and #1279, I decided to explore the CI architecture itself rather than optimize individual steps in isolation.
 
-**What the experiments showed**
+## 2. Four questions behind the redesign
 
-- All nine existing OS/JDK combinations passed. On each combination, the full and split runs produced the same 1,900 named test cases and outcomes (17,100 in total on each side, none missing, extra, failed or skipped).
-- The per-combination Maven command critical path was approximately 37–44% shorter, at the cost of approximately 5–11% more total Maven execution time. This is not a demonstrated reduction in whole-workflow elapsed time: our overlapping research runs encountered scheduling constraints, and the split run took longer overall. Runner availability and concurrency are important to the decision.
-- The Core class hashes matched on the coverage collection platform. Base coverage matched exactly. The strict Core comparison reported two lines of difference in `IoSessionInitiator.java`; the same counters occurred in five earlier unsplit native baselines. The final split coverage counters were within the observed range of four full Ubuntu baselines. Exact coverage equality is not claimed.
-- The full-reactor test commands all passed. An artifact download-path problem in full mode was isolated and its explicit-destination fix replayed successfully using the retained native results. Final staging validation of both modes is separate.
-- The controlled diagnostics tests passed. Actual hosted-runner cancellation and upstream Codecov submission remain unverified.
+- **What do we actually need to validate?** Identify the distinct responsibilities of the existing tests.
+- **Does every change require the entire platform matrix?** Separate validation policy from execution, while preserving the current requirements by default.
+- **Can we spend less time preparing builds and more time running tests?** Reduce unnecessary work and explore independent execution paths.
+- **Can maintainers easily extend and maintain the architecture?** Avoid introducing another framework that requires its own maintenance.
 
-**What maintenance would look like**
+## 3. Proposed architecture: separate policy from execution
 
-An ordinary new test does not require changing CI. Adding a JDK or a platform is a matrix change (plus runner setup only if necessary). Both test lanes share the same Maven arguments and reusable runner setup. Failed jobs keep the original Surefire reports and Maven logs. The final CI result requires the matrix, infrastructure tests and coverage job to succeed.
+The central idea is to decouple what CI should validate from how that validation is executed.
 
-The implementation is in a clean fork branch, with only the workflow, small Python adapter and its tests, and a maintenance guide. The research harness is not included in the proposed change.
+```mermaid
+flowchart TD
+    A[PR / Push / Manual] --> B[Validation Policy]
+    subgraph Configuration
+        B --> C[OS / JDK Matrix]
+    end
+    C --> D[Reusable Execution]
+    subgraph Native Maven Execution
+        D --> E[Standard Tests]
+        D --> F[Acceptance Tests]
+    end
+    E --> G[Test Reports]
+    F --> G
+    E --> H[Coverage]
+    F --> H
+    G --> I[CI Result]
+    H --> I
+```
 
-- [Clean staging branch](https://github.com/Johnny-Kao/quickfixj/tree/staging/maintainable-ci-20261204)
+Standard and Acceptance tests run independently, with both remaining required across the existing matrix.
+
+Configuration determines which validations run, while Maven remains responsible for building and executing tests.
+
+## 4. Results: shorter test execution paths without reducing required tests
+
+| Metric | Existing CI | Proposed CI |
+|---|---|---|
+| OS/JDK combinations | 9 | 9 |
+| Total test executions | 17,100 | 17,100 |
+| Missing or failed tests | 0 | 0 |
+| Maven critical path | 27–31 min | 16–20 min |
+| Total Maven execution time | Baseline | +5–11% |
+| Core class identity | Baseline | Identical |
+| Coverage | Baseline | Within observed native variability |
+
+The Maven critical path was approximately **37–44% shorter** across the existing matrix. Strict coverage equality was not established, but all observed split coverage counters were within the historical full-run range on Ubuntu Java 21. Details are in the validation evidence.
+
+Actual workflow completion time remains dependent on runner availability. The overlapping research runs did not demonstrate an overall wall-clock improvement.
+
+## 5. Designed for everyday maintenance
+
+| Future change | Required CI modification |
+|---|---|
+| Add a regular test | None |
+| Add a JDK version | Matrix configuration |
+| Add a platform | Matrix and platform-specific setup if needed |
+| Change validation requirements | Policy configuration |
+| Add a new test category | Execution lane |
+| Restore original validation | Select Full mode |
+
+The intention is to keep ordinary maintenance within configuration, without requiring maintainers to understand the entire execution architecture.
+
+## 6. Reference implementation
+
+I have prepared a clean implementation, a maintenance guide and reproducible validation evidence.
+
+- [Implementation](https://github.com/Johnny-Kao/quickfixj/tree/staging/maintainable-ci-20261204)
 - [Maintainer guide](https://github.com/Johnny-Kao/quickfixj/blob/staging/maintainable-ci-20261204/docs/ci/README.md)
-- [Validation evidence](https://github.com/Johnny-Kao/quickfixj-research/blob/reference/maintainable-ci-simplified-20261204/research/ci-qualification/FINAL_EVIDENCE.md)
+- [Detailed validation and benchmarks](https://github.com/Johnny-Kao/quickfixj-research/blob/reference/maintainable-ci-simplified-20261204/research/ci-qualification/FINAL_EVIDENCE.md)
 
-I'd be interested in whether the shorter per-job critical path is useful given QuickFIX/J's available runner concurrency and the additional runner time. If the trade-off is worthwhile, the staged implementation is intended to be a starting point for review. Required check names, the explicit timeout, and the upstream Codecov integration should be reviewed before adoption.
+I'd be interested in the maintainers' perspective on whether this direction would be useful for QuickFIX/J.
 
 ---
 
-Internal release note (not part of the upstream message): do not submit until final staging validation is complete and the user authorizes submission. The fork's Actions are disabled; exact staging commit 00377ee60516377bf37d39b381b6e44827506ddf is mirrored to the research repository for final runs. Check results and update this draft before use.
+Internal release note (not part of the upstream message): do not submit until final staging validation is complete and the user authorizes submission. The fork's Actions are disabled; exact staging commit 00377ee60516377bf37d39b381b6e44827506ddf is mirrored to the research repository for final runs 47287488734 (split) and 47287492489 (full). Check results and update this draft before use. Required check names, explicit timeout, runner concurrency and upstream Codecov integration need review before adoption.
