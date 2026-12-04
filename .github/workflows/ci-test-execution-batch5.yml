@@ -1,0 +1,150 @@
+name: CI test execution batch 5
+on:
+  push:
+    branches: [research/ci-test-execution-batch5-20261204]
+    paths:
+      - '.github/workflows/ci-test-execution-batch5.yml'
+      - 'research/ci-architecture/screen-batch5.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: |
+          bash -n research/ci-architecture/screen-batch5.sh
+          python .github/scripts/test_ci.py
+  producer:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - run: bash research/ci-architecture/screen-batch5.sh producer
+      - uses: actions/upload-artifact@v7
+        with:
+          name: batch5-build
+          path: build-bundle/
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: batch5-producer-evidence
+          path: batch5-evidence/
+  consumers:
+    needs: producer
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        lane: [ssl-0, ssl-1, acceptance-0, acceptance-1, acceptance-2, acceptance-3, network]
+    name: Batch 5 / ${{ matrix.lane }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - uses: actions/download-artifact@v8
+        with:
+          name: batch5-build
+          path: build-bundle
+      - name: Run isolated native suites
+        env:
+          MODE: ${{ matrix.lane }}
+        run: bash research/ci-architecture/screen-batch5.sh "$MODE"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: batch5-evidence-${{ matrix.lane }}
+          path: batch5-evidence/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: batch5-native-reports-${{ matrix.lane }}
+          path: |
+            quickfixj-core/target/surefire-reports/
+            quickfixj-core/target/site/jacoco/jacoco.xml
+            quickfixj-core/target/jacoco.exec
+          if-no-files-found: warn
+  audit:
+    needs: consumers
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: batch5-evidence-*
+          path: candidate
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: '47356595771'
+          pattern: batch4-evidence-*
+          path: baseline
+      - name: Compare native inventories and estimate partition schedules
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from collections import Counter
+          import json, re
+          from pathlib import Path
+          def load(p):
+              return Counter(tuple(x) for x in json.loads(Path(p).read_text()))
+          def source(batch, label):
+              root = 'candidate' if batch == 5 else 'baseline'
+              return Path(root) / f'batch{batch}-evidence-{label}'
+          def cases(batch, label, name=None):
+              return load(source(batch,label) / ((name or label) + '.json'))
+          def check(label, actual, expected, count):
+              print(label, 'actual', actual.total(), 'expected', expected.total())
+              print('missing', list((expected - actual).items())[:20])
+              print('extra', list((actual - expected).items())[:20])
+              assert actual == expected and expected.total() == count
+          check('SSL', cases(5,'ssl-0') + cases(5,'ssl-1'),
+                cases(4,'ssl-concurrent','ssl'), 48)
+          check('acceptance', sum((cases(5,f'acceptance-{i}') for i in range(4)), Counter()),
+                cases(4,'acceptance-0') + cases(4,'acceptance-1'), 960)
+          network = cases(5,'network')
+          classes = {name for name, _ in network}
+          expected = Counter({key: count for key, count in cases(4,'rest').items() if key[0] in classes})
+          check('network', network, expected, 35)
+          group_times = {}
+          for i in range(4):
+              root = source(5,f'acceptance-{i}')
+              for file in (root / f'acceptance-{i}.log',root / 'captured-output.txt'):
+                  if file.exists():
+                      for n, ms in re.findall(r'CI_ACCEPTANCE_GROUP (\d+) (\d+)', file.read_text(errors='replace')):
+                          group_times[int(n)] = int(ms)/1000
+          print('Acceptance native group times:', sorted(group_times.items()))
+          if set(group_times) == set(range(14)):
+              for count in (2,4,7):
+                  durations = [sum(t for g,t in group_times.items() if g%count == i) for i in range(count)]
+                  slots = [0.0] * min(4,count)
+                  for t in sorted(durations, reverse=True):
+                      j = min(range(len(slots)),key=slots.__getitem__)
+                      slots[j] += t
+                  print('Partition model',count,'shards', 'loads', [round(x,1) for x in durations],
+                        'four-runner makespan', round(max(slots),1))
+              print('Models omit setup/transfer and other concurrent tasks; 7 shards are not a live qualification.')
+          else:
+              print('Group timing incomplete: no 7-shard prediction.')
+          PY
