@@ -307,8 +307,13 @@ public class SessionDisconnectConcurrentlyTest {
             }
             
             ptpe.resume();
-            ptpe.awaitTermination(2, TimeUnit.SECONDS);
-            ptpe.shutdownNow();
+            ptpe.shutdown();
+            try {
+                Assert.assertTrue("All submitted disconnect tasks should terminate",
+                        ptpe.awaitTermination(2, TimeUnit.SECONDS));
+            } finally {
+                ptpe.shutdownNow();
+            }
             assertEquals(1, onLogoutCount.intValue());
         }
     }
