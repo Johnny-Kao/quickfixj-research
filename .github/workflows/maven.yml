@@ -33,12 +33,13 @@ jobs:
           python-version: '3.12'
       - run: python .github/scripts/test_ci.py
 
-  test:
+  test-unix:
+    needs: ci-contract
     strategy:
       fail-fast: false
-      max-parallel: 9
+      max-parallel: 4
       matrix:
-        os: [ubuntu-latest, macOS-15, windows-latest]
+        os: [ubuntu-latest, macOS-15]
         java: [8, 11, 21]
         lane: ${{ fromJSON(inputs.validation == 'full' && '["full"]' || '["standard","acceptance"]') }}
     name: Java ${{ matrix.java }} / ${{ matrix.os }} / ${{ matrix.lane }}
@@ -51,10 +52,29 @@ jobs:
       # Coverage collection anchor; keep this OS/JDK pair in the matrix.
       coverage: ${{ matrix.os == 'ubuntu-latest' && matrix.java == 21 }}
 
+  test-windows:
+    needs: ci-contract
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        os: [windows-latest]
+        java: [8, 11, 21]
+        lane: ${{ fromJSON(inputs.validation == 'full' && '["full"]' || '["standard","acceptance"]') }}
+    name: Java ${{ matrix.java }} / ${{ matrix.os }} / ${{ matrix.lane }}
+    uses: ./.github/workflows/maven-execute.yml
+    with:
+      os: ${{ matrix.os }}
+      java: ${{ matrix.java }}
+      lane: ${{ matrix.lane }}
+      timeout: 45
+      # Coverage collection anchor; keep this OS/JDK pair in the matrix.
+      coverage: false
+
   coverage:
     name: Coverage
-    needs: test
-    if: needs.test.result == 'success'
+    needs: [test-unix, test-windows]
+    if: needs.test-unix.result == 'success' && needs.test-windows.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -104,14 +124,14 @@ jobs:
 
   result:
     name: CI result
-    needs: [ci-contract, test, coverage]
+    needs: [ci-contract, test-unix, test-windows, coverage]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Report required checks
         env:
           CONTRACT: ${{ needs.ci-contract.result }}
-          TESTS: ${{ needs.test.result }}
+          TESTS: ${{ needs.test-unix.result == 'success' && needs.test-windows.result == 'success' && 'success' || 'failure' }}
           COVERAGE: ${{ needs.coverage.result }}
         run: |
           {
