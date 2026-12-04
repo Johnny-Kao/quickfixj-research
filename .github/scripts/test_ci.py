@@ -16,6 +16,8 @@ class Diagnostics(unittest.TestCase):
         self.assertEqual(ci.classify("success", stage, {"tests": 1, "failed": 0, "errors": 0}), "PASS")
         self.assertEqual(ci.classify("success", stage, {"tests": 0, "failed": 0, "errors": 0}), "EVIDENCE_FAILED")
         self.assertEqual(ci.classify("success", [], {"tests": 1, "failed": 0, "errors": 0}), "EVIDENCE_FAILED")
+        self.assertEqual(ci.classify("success", stage, {"tests": 1, "failed": 0, "errors": 0, "skipped": 1}), "EVIDENCE_FAILED")
+        self.assertEqual(ci.classify("success", [{"stage": "reactor", "exit": 1}], {"tests": 1, "failed": 0, "errors": 0}), "EVIDENCE_FAILED")
 
     def test_failure_classification(self):
         counts = {"tests": 1, "failed": 1, "errors": 0}
@@ -42,6 +44,19 @@ class Diagnostics(unittest.TestCase):
             report.write_text('<testsuite tests="2"><testcase name="one"/></testsuite>')
             with self.assertRaises(ValueError):
                 ci.report_results(root)
+
+    def test_report_artifact_is_not_counted_twice(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            report = root / "module/target/surefire-reports/TEST-Example.xml"
+            report.parent.mkdir(parents=True)
+            report.write_text('<testsuite tests="1"><testcase classname="Example" name="ok"/></testsuite>')
+            output = root / "ci-results"
+            copied = output / "reports" / report.relative_to(root)
+            copied.parent.mkdir(parents=True)
+            copied.write_bytes(report.read_bytes())
+            totals, _ = ci.report_results(root, output)
+            self.assertEqual(totals["tests"], 1)
 
     def test_class_identity(self):
         with tempfile.TemporaryDirectory() as d:
