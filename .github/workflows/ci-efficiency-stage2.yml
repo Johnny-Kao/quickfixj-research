@@ -1,0 +1,139 @@
+name: CI efficiency stage 2
+on:
+  push:
+    branches: [research/ci-efficiency-stage2-20261204]
+    paths:
+      - '.github/workflows/ci-efficiency-stage2.yml'
+      - 'research/ci-architecture/screen-stage2.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: |
+          bash -n research/ci-architecture/screen-stage2.sh
+          python -m py_compile .github/scripts/ci.py .github/scripts/test_ci.py
+          python .github/scripts/test_ci.py
+  producer:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        id: java
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - name: Record cache status
+        run: echo 'Maven cache hit: ${{ steps.java.outputs.cache-hit }}'
+      - name: Warm build and separate smoke groups
+        run: bash research/ci-architecture/screen-stage2.sh producer
+      - uses: actions/upload-artifact@v7
+        with:
+          name: stage2-built-core
+          path: build-bundle/
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: stage2-producer-evidence
+          path: stage2-evidence/
+  cold:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+      - name: Empty dependency repository control
+        run: bash research/ci-architecture/screen-stage2.sh cold
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: stage2-cold-evidence
+          path: stage2-evidence/
+  consumers:
+    needs: producer
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        mode: [separate, combined]
+    name: Artifact reuse / ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - uses: actions/download-artifact@v8
+        with:
+          name: stage2-built-core
+          path: build-bundle
+      - name: Verify artifact and run groups without compilation
+        env:
+          MODE: ${{ matrix.mode }}
+        run: bash research/ci-architecture/screen-stage2.sh "$MODE"
+      - uses: actions/download-artifact@v8
+        with:
+          name: stage2-producer-evidence
+          path: producer-evidence
+      - name: Assert identical named test inventory
+        run: cmp stage2-evidence/inventory.json producer-evidence/inventory.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: stage2-consumer-${{ matrix.mode }}
+          path: stage2-evidence/
+  schedule:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Model equal-capacity schedules from measured Maven durations
+        shell: bash
+        run: |
+          python3 - <<'PY' | tee schedule.tsv
+          # Source: reference/maintainable-ci-simplified-20261204:
+          # research/ci-qualification/FINAL_EVIDENCE.md. Seconds: critical,total.
+          rows = {
+              'unix': [(1007.63,1760.07),(959.80,1785.71),(999.82,1743.83),
+                       (1034.01,1941.11),(1159.13,2073.05),(1173.52,2042.24)],
+              'windows': [(999.42,1792.38),(1084.80,1956.89),(1115.81,2004.62)],
+          }
+          def makespan(durations, capacity):
+              slots = [0.0]*capacity
+              for duration in durations:
+                  i = min(range(capacity), key=slots.__getitem__)
+                  slots[i] += duration
+              return max(slots)
+          print('pool\tcapacity\tpair_order_model_s\tlongest_first_model_s\tlower_bound_s')
+          for pool, pairs in rows.items():
+              capacity = 4 if pool == 'unix' else 3
+              durations = [d for critical,total in pairs for d in (critical,total-critical)]
+              print(pool,capacity,round(makespan(durations,capacity),2),
+                    round(makespan(sorted(durations,reverse=True),capacity),2),
+                    round(max(max(durations),sum(durations)/capacity),2),sep='\t')
+          print('Model only: no queue/setup/transfer overhead; pair order is illustrative, not actual GitHub scheduling.')
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: stage2-schedule-model
+          path: schedule.tsv
