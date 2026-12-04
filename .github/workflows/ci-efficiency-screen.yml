@@ -1,7 +1,7 @@
 name: CI efficiency screening
 on:
   push:
-    branches: [research/ci-execution-efficiency-20261204]
+    branches: [research/ci-efficiency-core-retry-20261204]
     paths:
       - '.github/workflows/ci-efficiency-screen.yml'
       - '.github/scripts/ci.py'
@@ -27,9 +27,9 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 2
       matrix:
-        scope: [full, core]
+        scope: [core]
         reuse: [shared, separate]
     name: Screening ${{ matrix.scope }} / ${{ matrix.reuse }}
     env:
@@ -73,7 +73,7 @@ jobs:
           prepare() {
             local name="$1" dir="$2"
             if [[ "$SCOPE" == core ]]; then
-              stage "$name" "$dir" -pl quickfixj-orchestration,quickfixj-core -am install -DskipTests
+              stage "$name" "$dir" -pl quickfixj-orchestration,quickfixj-messages/quickfixj-messages-all,quickfixj-core -am install -DskipTests
             else
               stage "$name" "$dir" install -DskipTests
             fi
