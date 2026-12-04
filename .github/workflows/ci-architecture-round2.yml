@@ -12,6 +12,7 @@ jobs:
   native:
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         os: [ubuntu-latest, windows-latest, macOS-15]
         mode: [baseline, reuse]
