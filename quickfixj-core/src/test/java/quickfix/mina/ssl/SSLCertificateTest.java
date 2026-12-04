@@ -94,17 +94,31 @@ public class SSLCertificateTest {
         public IsolatedParameters(Class<?> type) throws Throwable {
             super(type);
             final String shard = System.getProperty("ci.ssl.shard");
-            if (shard == null) {
+            final String methods = System.getProperty("ci.ssl.methods");
+            if (shard == null && methods == null) {
                 return;
             }
-            if (!"0".equals(shard) && !"1".equals(shard)) {
+            if (shard != null && !"0".equals(shard) && !"1".equals(shard)) {
                 throw new IllegalArgumentException("Unsupported SSL shard: " + shard);
+            }
+            final java.util.Set<String> selectedMethods = methods == null ? null :
+                    new java.util.HashSet<>(Arrays.asList(methods.split(",", -1)));
+            if (selectedMethods != null) {
+                for (String method : selectedMethods) {
+                    if (!type.getMethod(method).isAnnotationPresent(Test.class)) {
+                        throw new IllegalArgumentException("Not a test method: " + method);
+                    }
+                }
             }
             filter(new org.junit.runner.manipulation.Filter() {
                 @Override
                 public boolean shouldRun(org.junit.runner.Description description) {
                     if (description.isTest()) {
-                        return description.getMethodName().endsWith("[" + shard + "]");
+                        String name = description.getMethodName();
+                        int parameter = name.lastIndexOf('[');
+                        return (shard == null || name.endsWith("[" + shard + "]"))
+                                && (selectedMethods == null || (parameter > 0
+                                && selectedMethods.contains(name.substring(0, parameter))));
                     }
                     for (org.junit.runner.Description child : description.getChildren()) {
                         if (shouldRun(child)) {

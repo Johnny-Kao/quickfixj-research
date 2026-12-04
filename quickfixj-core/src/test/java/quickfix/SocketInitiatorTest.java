@@ -243,6 +243,7 @@ public class SocketInitiatorTest {
         Initiator initiator = null;
         String host = "localhost";
         AtomicBoolean onConnectExceptionWasCalled = new AtomicBoolean(false);
+        CountDownLatch connectAttemptCompleted = new CountDownLatch(1);
         AtomicReference<SocketAddress> socketAddress = new AtomicReference<>(null);
         try {
             SessionID clientSessionID = new SessionID(FixVersions.BEGINSTRING_FIX42, "TW", "ISLD");
@@ -256,6 +257,7 @@ public class SocketInitiatorTest {
                 public void onConnectException(SessionID sessionID, Exception e) {
                     onConnectExceptionWasCalled.set(true);
                     socketAddress.set(((ConnectException) e).getSocketAddress());
+                    connectAttemptCompleted.countDown();
                 }
             };
             // add state listener on creation of Session
@@ -268,7 +270,11 @@ public class SocketInitiatorTest {
             DefaultSessionFactory sessionFactory = new DefaultSessionFactory(clientApplication, new MemoryStoreFactory(), new ScreenLogFactory(settings), new DefaultMessageFactory());
             initiator = new SocketInitiator(sessionFactory, settings, 10000);
             initiator.start();
-            Thread.sleep(5000); // make sure we try to connect
+            if (Boolean.getBoolean("ci.network.callbackWait")) {
+                assertTrue("Connect exception callback did not arrive", connectAttemptCompleted.await(5, TimeUnit.SECONDS));
+            } else {
+                Thread.sleep(5000); // make sure we try to connect
+            }
         } finally {
             if (initiator != null) {
                 initiator.stop(true);

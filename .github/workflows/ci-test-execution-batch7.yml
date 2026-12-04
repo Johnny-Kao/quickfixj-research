@@ -1,0 +1,162 @@
+name: CI test execution batch 7
+on:
+  push:
+    branches: [research/ci-test-execution-batch7-20261205]
+    paths:
+      - '.github/workflows/ci-test-execution-batch7.yml'
+      - 'research/ci-architecture/screen-batch7.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: |
+          bash -n research/ci-architecture/screen-batch7.sh
+          python .github/scripts/test_ci.py
+  producer:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - run: bash research/ci-architecture/screen-batch7.sh producer
+      - uses: actions/upload-artifact@v7
+        with:
+          name: batch7-build
+          path: build-bundle/
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: batch7-producer-evidence
+          path: batch7-evidence/
+  consumers:
+    needs: producer
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        lane: [standard, ssl-0-a, ssl-1-a, ssl-0-b, ssl-1-b, network-ab, network-ba]
+    name: Batch 7 / ${{ matrix.lane }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - uses: actions/download-artifact@v8
+        with:
+          name: batch7-build
+          path: build-bundle
+      - name: Run isolated native suites
+        env:
+          MODE: ${{ matrix.lane }}
+        run: bash research/ci-architecture/screen-batch7.sh "$MODE"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: batch7-evidence-${{ matrix.lane }}
+          path: batch7-evidence/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: batch7-native-reports-${{ matrix.lane }}
+          path: |
+            quickfixj-core/target/surefire-reports/
+            quickfixj-core/target/site/jacoco/jacoco.xml
+            quickfixj-core/target/jacoco.exec
+          if-no-files-found: warn
+  audit:
+    needs: consumers
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: batch7-evidence-*
+          path: candidate
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: '47356595771'
+          pattern: batch4-evidence-*
+          path: baseline4
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: '47365238191'
+          pattern: batch5-evidence-*
+          path: baseline5
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: '47375989998'
+          pattern: batch6-evidence-*
+          path: baseline6
+      - name: Audit exact inventories and scheduling models
+        run: |
+          python3 - <<'PY'
+          from collections import Counter
+          from pathlib import Path
+          import json
+          def load(root, batch, lane, name):
+              p = Path(root) / f'batch{batch}-evidence-{lane}' / (name + '.json')
+              return Counter(tuple(x) for x in json.loads(p.read_text()))
+          def compare(label, actual, expected, count):
+              print(label, actual.total(), expected.total(), 'missing', list((expected-actual).items())[:10], 'extra', list((actual-expected).items())[:10])
+              assert actual == expected and expected.total() == count
+          ssl = sum((load('candidate', 7, f'ssl-{i}-{s}', f'ssl-{i}-{s}') for i in range(2) for s in ('a','b')), Counter())
+          compare('SSL', ssl, load('baseline4', 4, 'ssl-concurrent', 'ssl'), 48)
+          compare('Standard rest', load('candidate', 7, 'standard', 'rest'), load('baseline4', 4, 'rest', 'rest'), 717)
+          compare('Disconnect', load('candidate', 7, 'standard', 'disconnect'), load('baseline4', 4, 'ssl-concurrent', 'disconnect-1'), 2)
+          old = load('baseline5', 5, 'network', 'network')
+          for lane in ('network-ab', 'network-ba'):
+              for enabled in ('false', 'true'):
+                  compare(lane + ':' + enabled, load('candidate', 7, lane, 'network-' + enabled), old, 35)
+          for root in ('candidate','baseline6'):
+              for p in sorted(Path(root).glob('*/times.tsv')):
+                  print(p, p.read_text())
+          # Use measured native group durations, not test count, to model LPT.
+          import re
+          groups = {}
+          for p in Path('baseline6').glob('*/captured-output.txt'):
+              for n, ms in re.findall(r'CI_ACCEPTANCE_GROUP (\d+) (\d+)', p.read_text()):
+                  groups.setdefault(int(n), []).append(int(ms)/1000)
+          if set(groups) == set(range(14)) and len(groups[0]) == len(groups[1]) == 2:
+              tasks = [(f'{g}:{i}', t) for g, ts in groups.items() for i,t in enumerate(ts)]
+              for count in (2,3,4,7):
+                  slots = [[] for _ in range(count)]
+                  totals = [0.0]*count
+                  for name,t in sorted(tasks, key=lambda x: (-x[1],x[0])):
+                      j = min(range(count),key=totals.__getitem__)
+                      slots[j].append(name)
+                      totals[j] += t
+                  # For more than four partitions, simulate four resource slots.
+                  runners = [0.0]*min(count,4)
+                  for duration in sorted(totals,reverse=True):
+                      j = min(range(len(runners)), key=runners.__getitem__)
+                      runners[j] += duration
+                  print('LPT model',count,slots,[round(t,1) for t in totals],'4-runner makespan',round(max(runners),1))
+              print('Model only; excludes startup, transfer and other concurrent jobs.')
+          else:
+              print('Group profile incomplete; no scheduling claim.')
+          PY
