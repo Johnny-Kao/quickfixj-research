@@ -1,0 +1,120 @@
+name: CI efficiency screening
+on:
+  push:
+    branches: [research/ci-execution-efficiency-20261204]
+    paths:
+      - '.github/workflows/ci-efficiency-screen.yml'
+      - '.github/scripts/ci.py'
+      - '.github/scripts/test_ci.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m py_compile .github/scripts/ci.py .github/scripts/test_ci.py
+          python .github/scripts/test_ci.py
+  screen:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        scope: [full, core]
+        reuse: [shared, separate]
+    name: Screening ${{ matrix.scope }} / ${{ matrix.reuse }}
+    env:
+      SCOPE: ${{ matrix.scope }}
+      REUSE: ${{ matrix.reuse }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: work-a
+      - uses: actions/checkout@v7
+        if: matrix.reuse == 'separate'
+        with:
+          path: work-b
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: work-a/**/pom.xml
+      - name: Paired build and independent smoke invocations
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$GITHUB_WORKSPACE/screen-evidence"
+          mkdir -p "$evidence"
+          printf 'stage\tseconds\texit\n' > "$evidence/times.tsv"
+          stage() {
+            local name="$1" dir="$2"
+            shift 2
+            local start="$SECONDS" rc=0
+            (
+              cd "$GITHUB_WORKSPACE/$dir"
+              ./mvnw -B -V -Dmaven.javadoc.skip=true -PskipBundlePlugin,minimal-fix-latest \
+                "-Djava.util.logging.config.file=$PWD/quickfixj-core/src/test/resources/logging.properties" \
+                -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false \
+                -Dmaven.wagon.httpconnectionManager.ttlSeconds=120 "$@"
+            ) 2>&1 | tee "$evidence/$name.log" || rc=$?
+            printf '%s\t%s\t%s\n' "$name" "$((SECONDS-start))" "$rc" >> "$evidence/times.tsv"
+            return "$rc"
+          }
+          prepare() {
+            local name="$1" dir="$2"
+            if [[ "$SCOPE" == core ]]; then
+              stage "$name" "$dir" -pl quickfixj-orchestration,quickfixj-core -am install -DskipTests
+            else
+              stage "$name" "$dir" install -DskipTests
+            fi
+          }
+          smoke() {
+            local name="$1" dir="$2" suite="$3"
+            stage "$name" "$dir" -pl quickfixj-core "-Dtest=$suite" jacoco:prepare-agent surefire:test jacoco:report
+            cp "$GITHUB_WORKSPACE/$dir/quickfixj-core/target/surefire-reports/TEST-quickfix.$suite.xml" "$evidence/$name.xml"
+          }
+          prepare build-a work-a
+          smoke smoke-a work-a DataDictionaryTest
+          second=work-a
+          if [[ "$REUSE" == separate ]]; then
+            second=work-b
+            prepare build-b "$second"
+          fi
+          smoke smoke-b "$second" JdbcStoreTest
+          python3 - "$evidence" <<'PY'
+          import pathlib
+          import sys
+          import xml.etree.ElementTree as ET
+          root = pathlib.Path(sys.argv[1])
+          for name in ("smoke-a", "smoke-b"):
+              suite = ET.parse(root / (name + ".xml")).getroot()
+              assert int(suite.attrib["tests"]) > 0
+              assert not any(int(suite.get(key, "0")) for key in ("failures", "errors", "skipped"))
+              print(name, suite.attrib["tests"], "PASS")
+          PY
+      - name: Report stage timings
+        if: always()
+        run: |
+          if test -f screen-evidence/times.tsv; then
+            cat screen-evidence/times.tsv
+            echo '### Screening timings (not full validation)' >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+            cat screen-evidence/times.tsv >> "$GITHUB_STEP_SUMMARY"
+            echo '~~~' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screening-${{ matrix.scope }}-${{ matrix.reuse }}
+          path: screen-evidence/
+          if-no-files-found: warn
