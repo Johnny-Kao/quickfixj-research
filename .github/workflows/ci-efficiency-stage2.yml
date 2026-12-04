@@ -34,7 +34,8 @@ jobs:
           java-version: '21'
           cache: maven
       - name: Record cache status
-        run: echo 'Maven cache hit: ${{ steps.java.outputs.cache-hit }}'
+        run: |
+          echo 'Maven cache hit: ${{ steps.java.outputs.cache-hit }}'
       - name: Warm build and separate smoke groups
         run: bash research/ci-architecture/screen-stage2.sh producer
       - uses: actions/upload-artifact@v7
