@@ -1,0 +1,83 @@
+name: CI architecture round 2 native equivalence
+on:
+  push:
+    branches: [research/ci-architecture-20261204]
+    paths: ['.github/workflows/ci-architecture-round2.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macOS-15]
+        mode: [baseline, reuse]
+        include:
+          - os: ubuntu-latest
+            mode: incremental
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 65
+    name: ${{ matrix.os }} / JDK21 / ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: harness
+      - uses: actions/checkout@v7
+        with:
+          ref: 6f20b7ed1f6b85c2bbe05d5ab6212c9766fd5602
+          path: source
+      - name: Configure Windows pagefile as upstream
+        if: runner.os == 'Windows'
+        uses: al-cheb/configure-pagefile-action@v1.5
+        with:
+          minimum-size: 8GB
+          maximum-size: 16GB
+          disk-root: 'C:'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: source/**/pom.xml
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Run same-source native experiment
+        run: python harness/research/ci-architecture/native_experiment.py --mode ${{ matrix.mode }} --source source --output results
+      - name: Preserve timings, JUnit, logs and coverage
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ matrix.os }}-${{ matrix.mode }}
+          path: results/
+          if-no-files-found: warn
+
+  compare:
+    needs: native
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: evidence
+      - name: Compare each native reference against its candidate
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p comparisons
+          failed=0
+          for os in ubuntu-latest windows-latest macOS-15; do
+            python3 research/ci-architecture/native_experiment.py --mode compare \
+              --reference "evidence/native-$os-baseline" --candidate "evidence/native-$os-reuse" \
+              --output "comparisons/$os.json" || failed=1
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-equivalence-comparison
+          path: comparisons/
+          if-no-files-found: warn
