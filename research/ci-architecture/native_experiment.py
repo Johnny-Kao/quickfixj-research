@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Native reactor experiment; no changes to production sources or upstream required checks."""
 import argparse
+import hashlib
 from collections import Counter
 import json
 import os
@@ -79,6 +80,23 @@ def run_experiment(source, output, mode):
             mvn("full-reactor", "install")
             save_coverage("full")
             preserve("full")
+        elif mode in ("standard", "acceptance"):
+            if mode == "standard":
+                mvn("standard-all-modules", "install", "-DskipAT=true")
+            else:
+                mvn("build-once", "install", "-DskipTests")
+                preserve("build-only")
+                reset_coverage()
+                mvn("acceptance", "-pl", "quickfixj-core", "-Dtest=AcceptanceTestSuite",
+                    "jacoco:prepare-agent", "surefire:test", "jacoco:report")
+            preserve(mode)
+            save_coverage(mode)
+            classes = source / CORE / "target/classes"
+            manifest = {p.relative_to(classes).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                        for p in sorted(classes.rglob("*.class"))}
+            if not manifest:
+                raise RuntimeError("Missing compiled Core classes")
+            (output / "classes.json").write_text(json.dumps(manifest, sort_keys=True))
         elif mode == "incremental":
             mvn("cold-build", "install", "-DskipTests")
             try:
@@ -186,7 +204,7 @@ def compare(reference, candidate):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("--mode", choices=["baseline", "reuse", "incremental", "compare"], required=True)
+    p.add_argument("--mode", choices=["baseline", "reuse", "incremental", "standard", "acceptance", "compare"], required=True)
     p.add_argument("--source", type=Path)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--reference", type=Path)
