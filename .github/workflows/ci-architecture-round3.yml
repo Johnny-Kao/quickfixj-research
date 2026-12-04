@@ -62,8 +62,8 @@ jobs:
           from pathlib import Path
           import hashlib, json, shutil
           e=Path('evidence')
-          for report in Path('.').rglob('TEST-*.xml'):
-              if 'surefire-reports' not in report.parts: continue
+          for report in sorted(Path('.').glob('**/target/surefire-reports/TEST-*.xml')):
+              if report.parts[0] == 'evidence': continue
               dest=e/'reports'/report
               dest.parent.mkdir(parents=True, exist_ok=True)
               shutil.copy2(report,dest)
