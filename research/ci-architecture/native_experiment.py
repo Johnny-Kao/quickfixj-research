@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import time
 import xml.etree.ElementTree as ET
 
@@ -17,6 +18,7 @@ JACOCO = "0.8.16"
 
 
 def run_experiment(source, output, mode):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     source, output = source.resolve(), output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     actual = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip()
@@ -79,20 +81,24 @@ def run_experiment(source, output, mode):
             preserve("full")
         elif mode == "incremental":
             mvn("cold-build", "install", "-DskipTests")
-            mvn("unchanged-rebuild", "install", "-DskipTests")
+            try:
+                mvn("unchanged-rebuild", "install", "-DskipTests")
+            except RuntimeError:
+                # Control: same source and runner, discard generated outputs only via Maven clean.
+                mvn("clean-recovery", "clean", "install", "-DskipTests")
+                raise
             # This measures the current incremental-build cost, not an implemented fix.
         elif mode == "reuse":
-            mvn("build-once", "install", "-DskipTests")
-            preserve("build-only")
+            # Preserve the native lifecycle for all non-Core tests and generated dependencies.
+            # Only separate the acceptance suite after the successful native install.
+            mvn("standard-all-modules", "install", "-DskipAT=true")
+            preserve("standard")
+            save_coverage("standard")
             reset_coverage()
             goals = ["jacoco:prepare-agent", "surefire:test", "jacoco:report"]
             mvn("contract-feedback", "-pl", "quickfixj-core", "-Dtest=" + CONTRACT, *goals)
             preserve("contract")
             save_coverage("contract")
-            reset_coverage()
-            mvn("standard-all-modules", "-DskipAT=true", *goals)
-            preserve("standard")
-            save_coverage("standard")
             reset_coverage()
             mvn("acceptance", "-pl", "quickfixj-core", "-Dtest=AcceptanceTestSuite", *goals)
             preserve("acceptance")
