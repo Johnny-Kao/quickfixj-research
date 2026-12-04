@@ -25,17 +25,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          ref: feaadd98ef11e137445acc28262512168b617db1
+          path: candidate
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Verify completed runs use the same candidate
+      - name: Verify native jobs passed at the same candidate SHA
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           for run in 47277978170 47279102666; do
-            gh run view "$run" --repo "$GITHUB_REPOSITORY" --json status,conclusion,headSha |
-              python -c 'import json,sys; d=json.load(sys.stdin); print(d); sys.exit(0 if d["status"]=="completed" and d["conclusion"]=="success" and d["headSha"]=="feaadd98ef11e137445acc28262512168b617db1" else 1)'
+            gh run view "$run" --repo "$GITHUB_REPOSITORY" --json status,conclusion,headSha,jobs |
+              python -c 'import json,sys; d=json.load(sys.stdin); run=sys.argv[1]; full=run=="47279102666"; native=[j for j in d["jobs"] if j["name"].endswith("/ Maven")]; failed={j["name"] for j in d["jobs"] if j["conclusion"]!="success"}; print(run, d["conclusion"], len(native), failed); assert d["status"]=="completed" and d["headSha"]=="feaadd98ef11e137445acc28262512168b617db1" and len(native)==(9 if full else 18) and all(j["conclusion"]=="success" for j in native) and failed==({"Coverage","CI result"} if full else set())' "$run"
           done
       - uses: actions/download-artifact@v8
         with:
@@ -46,12 +50,24 @@ jobs:
         with:
           run-id: 47279102666
           github-token: ${{ github.token }}
+          pattern: tests-*
           path: full
+      - name: Download full coverage to explicit destination (same fix as Java CI)
+        uses: actions/download-artifact@v8
+        with:
+          run-id: 47279102666
+          github-token: ${{ github.token }}
+          name: coverage-input-full
+          path: full/coverage-input-full
+      - name: Replay full coverage assembly at original candidate SHA
+        run: python candidate/.github/scripts/ci.py coverage full full full/coverage-reports
       - name: Compare every test case and coverage source line
         run: python research/ci-qualification/verify.py full split qualification.json
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: final-qualification
-          path: qualification.json
+          path: |
+            qualification.json
+            full/coverage-reports/
           if-no-files-found: warn
