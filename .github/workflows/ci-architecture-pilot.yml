@@ -1,12 +1,13 @@
 name: CI architecture build-once pilot
-run-name: CI architecture round 3 isolated native lanes
+run-name: CI architecture native compatibility matrix
 on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
-  group: ci-architecture-round3-${{ github.ref }}
+  group: ci-architecture-research-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  round3:
-    uses: ./.github/workflows/ci-architecture-round3.yml
+  compatibility:
+    uses: ./.github/workflows/ci-architecture-matrix.yml
