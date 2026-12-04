@@ -1,0 +1,136 @@
+name: CI architecture round 3 isolated native lanes
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  lanes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [baseline-a, baseline-b, standard, acceptance, focused]
+    name: Ubuntu JDK21 / ${{ matrix.lane }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 6f20b7ed1f6b85c2bbe05d5ab6212c9766fd5602
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - name: Run independent native lane
+        shell: bash
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source-sha
+          java -version > evidence/java-version 2>&1
+          common=(-B -V -Dmaven.javadoc.skip=true -PskipBundlePlugin,minimal-fix-latest "-Djava.util.logging.config.file=$PWD/quickfixj-core/src/test/resources/logging.properties" -Dhttp.keepAlive=false -Dmaven.wagon.http.pool=false -Dmaven.wagon.httpconnectionManager.ttlSeconds=120)
+          start=$(date +%s)
+          case "$LANE" in
+            baseline-a|baseline-b)
+              ./mvnw "${common[@]}" install 2>&1 | tee evidence/native.log
+              ;;
+            standard)
+              ./mvnw "${common[@]}" install -DskipAT=true 2>&1 | tee evidence/native.log
+              ;;
+            acceptance|focused)
+              ./mvnw "${common[@]}" install -DskipTests 2>&1 | tee evidence/build.log
+              echo "$(($(date +%s)-start))" > evidence/build-seconds
+              if [ "$LANE" = acceptance ]; then
+                tests=AcceptanceTestSuite
+              else
+                tests=SessionSettingsTest,MessageTest,MessageUtilsTest,SessionTest
+              fi
+              ./mvnw "${common[@]}" -pl quickfixj-core "-Dtest=$tests" jacoco:prepare-agent surefire:test jacoco:report 2>&1 | tee evidence/native.log
+              ;;
+          esac
+          echo "$(($(date +%s)-start))" > evidence/elapsed-seconds
+          test -s quickfixj-core/target/jacoco.exec
+          test -s quickfixj-core/target/site/jacoco/jacoco.xml
+      - name: Preserve test inventories, class identity and coverage
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p evidence
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, json, shutil
+          e=Path('evidence')
+          for report in Path('.').rglob('TEST-*.xml'):
+              if 'surefire-reports' not in report.parts: continue
+              dest=e/'reports'/report
+              dest.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(report,dest)
+          core=Path('quickfixj-core/target')
+          for name in ('jacoco.exec','site/jacoco/jacoco.xml'):
+              p=core/name
+              if p.is_file(): shutil.copy2(p,e/p.name)
+          classes=core/'classes'
+          manifest={p.relative_to(classes).as_posix():hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in sorted(classes.rglob('*.class'))}
+          (e/'classes.json').write_text(json.dumps(manifest,sort_keys=True))
+          PY
+          if [ "$LANE" = standard ] && [ -d quickfixj-core/target/classes ]; then
+            tar -czf evidence/core-classes.tar.gz -C quickfixj-core/target classes
+          fi
+        env:
+          LANE: ${{ matrix.lane }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: round3-${{ matrix.lane }}
+          path: evidence/
+          if-no-files-found: warn
+  compare:
+    needs: lanes
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: harness
+      - uses: actions/checkout@v7
+        with:
+          ref: 6f20b7ed1f6b85c2bbe05d5ab6212c9766fd5602
+          path: source
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: source/**/pom.xml
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: round3-*
+          path: evidence
+      - name: Compare exact case inventory and merge identical classes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 harness/research/ci-architecture/round3_compare.py --preflight evidence
+          mkdir -p evidence/merged
+          tar -xzf evidence/round3-standard/core-classes.tar.gz -C evidence/merged
+          (
+            cd source
+            ./mvnw -B -N dependency:copy -Dartifact=org.jacoco:org.jacoco.cli:0.8.16:jar:nodeps "-DoutputDirectory=$GITHUB_WORKSPACE/evidence/merged"
+          )
+          cli=$(find evidence/merged -name '*nodeps.jar' -print -quit)
+          test -n "$cli"
+          java -jar "$cli" merge evidence/round3-standard/jacoco.exec evidence/round3-acceptance/jacoco.exec --destfile evidence/merged/jacoco.exec
+          java -jar "$cli" report evidence/merged/jacoco.exec --classfiles evidence/merged/classes --sourcefiles source/quickfixj-core/src/main/java --xml evidence/merged/jacoco.xml
+          python3 harness/research/ci-architecture/round3_compare.py evidence | tee evidence/round3-comparison.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: round3-comparison
+          path: |
+            evidence/round3-comparison.json
+            evidence/merged/jacoco.xml
+          if-no-files-found: warn
