@@ -68,10 +68,22 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      # Explicit destinations also work when only one artifact exists.
       - uses: actions/download-artifact@v8
+        if: inputs.validation == 'full'
         with:
-          pattern: coverage-input-*
-          path: coverage-inputs
+          name: coverage-input-full
+          path: coverage-inputs/coverage-input-full
+      - uses: actions/download-artifact@v8
+        if: inputs.validation != 'full'
+        with:
+          name: coverage-input-standard
+          path: coverage-inputs/coverage-input-standard
+      - uses: actions/download-artifact@v8
+        if: inputs.validation != 'full'
+        with:
+          name: coverage-input-acceptance
+          path: coverage-inputs/coverage-input-acceptance
       - name: Assemble native coverage reports
         env:
           VALIDATION: ${{ inputs.validation || 'split' }}
