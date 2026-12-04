@@ -1,15 +1,12 @@
 name: CI architecture build-once pilot
-run-name: CI architecture round 2 native equivalence
+run-name: CI architecture round 3 isolated native lanes
 on:
   workflow_dispatch:
-  push:
-    branches: [research/ci-architecture-20261204]
-    paths:
-      - '.github/workflows/ci-architecture-pilot.yml'
-      - '.github/workflows/ci-architecture-round2.yml'
-      - 'research/ci-architecture/native_experiment.py'
 permissions:
   contents: read
+concurrency:
+  group: ci-architecture-round3-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  round2:
-    uses: ./.github/workflows/ci-architecture-round2.yml
+  round3:
+    uses: ./.github/workflows/ci-architecture-round3.yml
