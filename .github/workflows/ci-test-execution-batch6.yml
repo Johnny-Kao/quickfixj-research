@@ -1,0 +1,125 @@
+name: CI test execution batch 6
+on:
+  push:
+    branches: [research/ci-test-execution-batch6-20261205]
+    paths:
+      - '.github/workflows/ci-test-execution-batch6.yml'
+      - 'research/ci-architecture/screen-batch6.sh'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: |
+          bash -n research/ci-architecture/screen-batch6.sh
+          python .github/scripts/test_ci.py
+  producer:
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - run: bash research/ci-architecture/screen-batch6.sh producer
+      - uses: actions/upload-artifact@v7
+        with:
+          name: batch6-build
+          path: build-bundle/
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: batch6-producer-evidence
+          path: batch6-evidence/
+  consumers:
+    needs: producer
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        lane: [acceptance-0, acceptance-1, acceptance-2, acceptance-3, network-ab, network-ba]
+    name: Batch 6 / ${{ matrix.lane }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - uses: actions/download-artifact@v8
+        with:
+          name: batch6-build
+          path: build-bundle
+      - name: Run isolated native suites
+        env:
+          MODE: ${{ matrix.lane }}
+        run: bash research/ci-architecture/screen-batch6.sh "$MODE"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: batch6-evidence-${{ matrix.lane }}
+          path: batch6-evidence/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: batch6-native-reports-${{ matrix.lane }}
+          path: |
+            quickfixj-core/target/surefire-reports/
+            quickfixj-core/target/site/jacoco/jacoco.xml
+            quickfixj-core/target/jacoco.exec
+          if-no-files-found: warn
+  audit:
+    needs: consumers
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: batch6-evidence-*
+          path: candidate
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: '47365238191'
+          pattern: batch5-evidence-*
+          path: baseline
+      - name: Audit exact acceptance and network test identities
+        run: |
+          python3 - <<'PY'
+          from collections import Counter
+          from pathlib import Path
+          import json
+          def load(root, batch, lane, name):
+              p = Path(root) / f'batch{batch}-evidence-{lane}' / (name + '.json')
+              return Counter(tuple(x) for x in json.loads(p.read_text()))
+          def compare(label, actual, expected):
+              print(label, actual.total(), expected.total(), 'missing', list((expected-actual).items())[:10], 'extra', list((actual-expected).items())[:10])
+              assert actual == expected and expected.total() > 0
+          expected = sum((load('baseline', 5, f'acceptance-{i}', f'acceptance-{i}') for i in range(4)), Counter())
+          assert expected.total() == 960
+          actual = sum((load('candidate', 6, f'acceptance-{i}', f'acceptance-{i}') for i in range(4)), Counter())
+          compare('Acceptance', actual, expected)
+          old = load('baseline', 5, 'network', 'network')
+          old = Counter({k:v for k,v in old.items() if k[0].endswith('.SocketInitiatorTest')})
+          for lane in ('network-ab', 'network-ba'):
+              for enabled in ('false', 'true'):
+                  compare(lane + ':' + enabled, load('candidate', 6, lane, 'network-' + enabled), old)
+              print(lane, (Path('candidate') / f'batch6-evidence-{lane}' / 'times.tsv').read_text())
+          PY

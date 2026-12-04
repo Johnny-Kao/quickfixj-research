@@ -291,11 +291,16 @@ public class SocketInitiatorTest {
         final int port = serverSocket.getLocalPort();
 
         final AtomicBoolean socketConnected = new AtomicBoolean(false);
+        final CountDownLatch socketOpened = new CountDownLatch(1);
+        final CountDownLatch socketClosed = new CountDownLatch(1);
+        final CountDownLatch onConnected = new CountDownLatch(1);
+        final CountDownLatch onDisconnected = new CountDownLatch(1);
         Thread socketThread = new Thread(() -> {
             Socket socket = null;
             try {
                 socket = serverSocket.accept();
                 socketConnected.set(true);
+                socketOpened.countDown();
                 final InputStream is = socket.getInputStream();
                 while (is.read() != -1) {
                 }
@@ -310,6 +315,7 @@ public class SocketInitiatorTest {
                 } catch (Exception e) {
                 }
                 socketConnected.set(false);
+                socketClosed.countDown();
             }
         });
 
@@ -357,11 +363,13 @@ public class SocketInitiatorTest {
             @Override
             public void onConnect(SessionID sessionID) {
                 onConnectCallCount.incrementAndGet();
+                onConnected.countDown();
             }
 
             @Override
             public void onDisconnect(SessionID sessionID) {
                 onDisconnectCallCount.incrementAndGet();
+                onDisconnected.countDown();
             }
         };
 
@@ -371,14 +379,26 @@ public class SocketInitiatorTest {
                 logFactory, new DefaultMessageFactory());
         initiator.start();
 
-        Thread.sleep(5000L);
+        if (Boolean.getBoolean("ci.network.eventWait")) {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            assertTrue("Server socket did not open", socketOpened.await(5, TimeUnit.SECONDS));
+            assertTrue("Connect callback did not arrive", onConnected.await(Math.max(0L, deadline - System.nanoTime()), TimeUnit.NANOSECONDS));
+        } else {
+            Thread.sleep(5000L);
+        }
         assertTrue(socketConnected.get()); // make sure socket is connected
         assertEquals(1, onConnectCallCount.intValue());
         assertEquals(0, onDisconnectCallCount.intValue());
 
         initiator.stop();
 
-        Thread.sleep(5000L);
+        if (Boolean.getBoolean("ci.network.eventWait")) {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            assertTrue("Server socket did not close", socketClosed.await(5, TimeUnit.SECONDS));
+            assertTrue("Disconnect callback did not arrive", onDisconnected.await(Math.max(0L, deadline - System.nanoTime()), TimeUnit.NANOSECONDS));
+        } else {
+            Thread.sleep(5000L);
+        }
         assertFalse(socketConnected.get()); // make sure socket is NOT connected after initiator is stopped
         assertEquals(1, onConnectCallCount.intValue());
         assertEquals(1, onDisconnectCallCount.intValue());

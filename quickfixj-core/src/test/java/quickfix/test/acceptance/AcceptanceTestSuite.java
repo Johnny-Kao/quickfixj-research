@@ -188,6 +188,20 @@ public class AcceptanceTestSuite {
         this.skipSlowTests = Boolean.getBoolean(ATEST_SKIPSLOW_KEY);
         this.verboseLogging = Boolean.getBoolean(ATEST_VERBOSE_KEY);
 
+        String configuredVersions = "server".equals(testDirectory) ? System.getProperty("ci.acceptance.server.versions") : null;
+        if (configuredVersions != null) {
+            List<String> allowed = java.util.Arrays.asList("fix40", "fix41", "fix42", "fix43", "fix44", "fix50", "fixLatest");
+            List<String> versions = java.util.Arrays.asList(configuredVersions.split(",", -1));
+            if (!allowed.containsAll(versions) || new java.util.HashSet<>(versions).size() != versions.size()) {
+                throw new IllegalArgumentException("Invalid acceptance server versions: " + configuredVersions);
+            }
+            for (String version : allowed) {
+                if (versions.contains(version)) {
+                    addTests(new File(acceptanceTestBaseDir + testDirectory + "/" + version));
+                }
+            }
+            return;
+        }
         addTests(new File(acceptanceTestBaseDir + testDirectory + "/fix40"));
         addTests(new File(acceptanceTestBaseDir + testDirectory + "/fix41"));
         addTests(new File(acceptanceTestBaseDir + testDirectory + "/fix42"));
@@ -346,6 +360,27 @@ public class AcceptanceTestSuite {
         acceptanceTests.addTest(new AcceptanceTestServerSetUp(new AcceptanceTestSuite("validateChecksum", false, validateChecksumProperties)));
 
         // Research-only execution grouping. Default remains the complete native suite.
+        String explicitGroups = System.getProperty("ci.acceptance.groups");
+        if (explicitGroups != null) {
+            if (System.getProperty("ci.acceptance.shard") != null) {
+                throw new IllegalArgumentException("Choose either explicit groups or modulo partition");
+            }
+            TestSuite selected = new TestSuite(acceptanceTests.getName());
+            java.util.Set<Integer> seen = new java.util.HashSet<>();
+            for (String token : explicitGroups.split(",", -1)) {
+                int i = Integer.parseInt(token);
+                if (i < 0 || i >= acceptanceTests.testCount() || !seen.add(i)) {
+                    throw new IllegalArgumentException("Invalid or duplicate acceptance group: " + i);
+                }
+                AcceptanceTestServerSetUp group = (AcceptanceTestServerSetUp) acceptanceTests.testAt(i);
+                group.researchGroup = i;
+                selected.addTest(group);
+            }
+            return selected;
+        }
+        if (System.getProperty("ci.acceptance.server.versions") != null) {
+            throw new IllegalArgumentException("Server version filtering requires explicit groups");
+        }
         String shard = System.getProperty("ci.acceptance.shard");
         if (shard == null) {
             return acceptanceTests;
