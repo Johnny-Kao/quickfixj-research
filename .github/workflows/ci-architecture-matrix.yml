@@ -1,0 +1,75 @@
+name: CI architecture native compatibility matrix
+on:
+  workflow_call:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 9
+      matrix:
+        os: [ubuntu-latest, macOS-15, windows-latest]
+        java: [8, 11, 21]
+        lane: [standard, acceptance]
+    name: ${{ matrix.os }} / Java ${{ matrix.java }} / ${{ matrix.lane }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: harness
+      - uses: actions/checkout@v7
+        with:
+          ref: 6f20b7ed1f6b85c2bbe05d5ab6212c9766fd5602
+          path: source
+      - name: Configure Windows pagefile as upstream
+        if: runner.os == 'Windows'
+        uses: al-cheb/configure-pagefile-action@v1.5
+        with:
+          minimum-size: 8GB
+          maximum-size: 16GB
+          disk-root: 'C:'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: ${{ matrix.java }}
+          cache: maven
+          cache-dependency-path: source/**/pom.xml
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Execute clean native lane
+        run: python harness/research/ci-architecture/native_experiment.py --mode ${{ matrix.lane }} --source source --output results
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: matrix-${{ matrix.os }}-${{ matrix.java }}-${{ matrix.lane }}
+          path: results/
+          if-no-files-found: warn
+  audit:
+    needs: native
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: matrix-*
+          path: matrix-evidence
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: native-*-baseline
+          run-id: 47245026445
+          github-token: ${{ github.token }}
+          path: references
+      - name: Audit exact test inventories against verified native JDK21 reference
+        run: python3 research/ci-architecture/matrix_audit.py matrix-evidence references matrix-audit.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: matrix-audit
+          path: matrix-audit.json
+          if-no-files-found: warn
