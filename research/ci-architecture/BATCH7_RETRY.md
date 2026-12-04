@@ -1,0 +1,3 @@
+# Batch 7 targeted retry
+
+Original run 47379793786: four SSL partitions and build/preflight passed. The experimental EventHandling lifecycle wait failed in both A/B orders and Standard: outer thread termination does not imply Message Processor termination. Restore that test class exactly to Batch 6, rejecting this candidate rather than weakening assertions. Keep other Network candidates under A/B validation. Rebuild once for changed test classes; rerun only Standard and two Network consumers. Audit reuses original four SSL artifacts; SSL source and production source unchanged, so this is cross-commit research evidence, not same-commit full qualification. No staging changes.

@@ -176,14 +176,12 @@ public class SingleThreadedEventHandlingStrategyTest {
         assertQFJMessageProcessorThreads(0);
         final SocketAcceptor acceptor = createAcceptor(0);
         final CountDownLatch acceptorCountDownLatch = new CountDownLatch(1);
-        final CountDownLatch acceptorStarted = new CountDownLatch(1);
 
         Thread acceptorThread = new Thread("Acceptor-Thread") {
             @Override
             public void run() {
                 try {
                     acceptor.start();
-                    acceptorStarted.countDown();
                     acceptorCountDownLatch.await();
 
                     Thread.currentThread().interrupt();
@@ -198,19 +196,10 @@ public class SingleThreadedEventHandlingStrategyTest {
         acceptorThread.setDaemon(true);
         acceptorThread.start();
 
-        if (Boolean.getBoolean("ci.event.lifecycleWait")) {
-            try {
-                assertTrue("Acceptor did not start", acceptorStarted.await(1, java.util.concurrent.TimeUnit.SECONDS));
-            } finally {
-                acceptorCountDownLatch.countDown();
-            }
-            acceptorThread.join(1000);
-            assertFalse("Acceptor thread did not finish", acceptorThread.isAlive());
-        } else {
-            Thread.sleep(1000);
-            acceptorCountDownLatch.countDown();
-            Thread.sleep(1000);
-        }
+        Thread.sleep(1000);
+        acceptorCountDownLatch.countDown();
+
+        Thread.sleep(1000);
         assertQFJMessageProcessorThreads(0);
 
         acceptorThread.join();
@@ -221,14 +210,12 @@ public class SingleThreadedEventHandlingStrategyTest {
         assertQFJMessageProcessorThreads(0);
         final SocketInitiator initiator = createInitiator(0);
         final CountDownLatch initiatorCountDownLatch = new CountDownLatch(1);
-        final CountDownLatch initiatorStarted = new CountDownLatch(1);
 
         Thread initiatorThread = new Thread("Initiator-Thread") {
             @Override
             public void run() {
                 try {
                     initiator.start();
-                    initiatorStarted.countDown();
                     initiatorCountDownLatch.await();
 
                     Thread.currentThread().interrupt();
@@ -243,19 +230,10 @@ public class SingleThreadedEventHandlingStrategyTest {
         initiatorThread.setDaemon(true);
         initiatorThread.start();
 
-        if (Boolean.getBoolean("ci.event.lifecycleWait")) {
-            try {
-                assertTrue("Initiator did not start", initiatorStarted.await(1, java.util.concurrent.TimeUnit.SECONDS));
-            } finally {
-                initiatorCountDownLatch.countDown();
-            }
-            initiatorThread.join(1000);
-            assertFalse("Initiator thread did not finish", initiatorThread.isAlive());
-        } else {
-            Thread.sleep(1000);
-            initiatorCountDownLatch.countDown();
-            Thread.sleep(1000);
-        }
+        Thread.sleep(1000);
+        initiatorCountDownLatch.countDown();
+
+        Thread.sleep(1000);
         assertQFJMessageProcessorThreads(0);
 
         initiatorThread.join();
