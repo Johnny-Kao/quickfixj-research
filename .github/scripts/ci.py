@@ -19,7 +19,7 @@ LANES = {
     "full": [("reactor", ["install"])],
     "standard": [("reactor", ["install", "-DskipAT=true"])],
     "acceptance": [
-        ("build", ["-pl", "quickfixj-orchestration,quickfixj-core", "-am", "install", "-DskipTests"]),
+        ("build", ["-pl", "quickfixj-orchestration,quickfixj-messages/quickfixj-messages-all,quickfixj-core", "-am", "install", "-DskipTests"]),
         ("acceptance", ["-pl", "quickfixj-core", "-Dtest=AcceptanceTestSuite",
                         "jacoco:prepare-agent", "surefire:test", "jacoco:report"]),
     ],
