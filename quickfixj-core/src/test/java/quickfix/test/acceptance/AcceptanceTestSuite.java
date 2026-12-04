@@ -274,6 +274,8 @@ public class AcceptanceTestSuite {
         private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
         private ATServer server;
+        private int researchGroup = -1;
+        private long researchStart;
 
         private AcceptanceTestServerSetUp(AcceptanceTestSuite suite) {
             super(suite.getTestSuite());
@@ -281,6 +283,7 @@ public class AcceptanceTestSuite {
         }
 
         protected void setUp() throws Exception {
+            researchStart = System.nanoTime();
             super.setUp();
             server = new ATServer(
                     acceptanceSuite.getTestSuite(),
@@ -298,6 +301,10 @@ public class AcceptanceTestSuite {
             executor.shutdownNow();
             server.waitForTearDown();
             super.tearDown();
+            if (researchGroup >= 0) {
+                System.out.println("CI_ACCEPTANCE_GROUP " + researchGroup + " "
+                        + (System.nanoTime() - researchStart) / 1_000_000);
+            }
         }
     }
 
@@ -343,13 +350,16 @@ public class AcceptanceTestSuite {
         if (shard == null) {
             return acceptanceTests;
         }
-        if (!"0".equals(shard) && !"1".equals(shard)) {
-            throw new IllegalArgumentException("Unsupported acceptance shard: " + shard);
-        }
+        int count = Integer.getInteger("ci.acceptance.shards", 2);
         int index = Integer.parseInt(shard);
+        if ((count != 2 && count != 4 && count != 7) || index < 0 || index >= count) {
+            throw new IllegalArgumentException("Unsupported acceptance partition: " + index + "/" + count);
+        }
         TestSuite selected = new TestSuite(acceptanceTests.getName());
-        for (int i = index; i < acceptanceTests.testCount(); i += 2) {
-            selected.addTest(acceptanceTests.testAt(i));
+        for (int i = index; i < acceptanceTests.testCount(); i += count) {
+            AcceptanceTestServerSetUp group = (AcceptanceTestServerSetUp) acceptanceTests.testAt(i);
+            group.researchGroup = i;
+            selected.addTest(group);
         }
         return selected;
     }
