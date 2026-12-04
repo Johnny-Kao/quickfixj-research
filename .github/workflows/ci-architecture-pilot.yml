@@ -1,0 +1,57 @@
+name: Final CI qualification (research only)
+run-name: Final CI qualification
+on:
+  workflow_dispatch:
+    inputs:
+      compare:
+        description: Compare completed split and full fallback runs
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Exercise actual adapter with controlled Maven outcomes
+        run: python research/ci-qualification/test_diagnostics.py -v
+  equivalence:
+    if: inputs.compare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify completed runs use the same candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for run in 47277978170 47279102666; do
+            gh run view "$run" --repo "$GITHUB_REPOSITORY" --json status,conclusion,headSha |
+              python -c 'import json,sys; d=json.load(sys.stdin); print(d); sys.exit(0 if d["status"]=="completed" and d["conclusion"]=="success" and d["headSha"]=="feaadd98ef11e137445acc28262512168b617db1" else 1)'
+          done
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 47277978170
+          github-token: ${{ github.token }}
+          path: split
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 47279102666
+          github-token: ${{ github.token }}
+          path: full
+      - name: Compare every test case and coverage source line
+        run: python research/ci-qualification/verify.py full split qualification.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: final-qualification
+          path: qualification.json
+          if-no-files-found: warn
