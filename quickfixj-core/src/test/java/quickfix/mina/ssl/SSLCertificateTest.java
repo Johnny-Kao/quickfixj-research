@@ -86,8 +86,41 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
-@RunWith(Parameterized.class)
+@RunWith(SSLCertificateTest.IsolatedParameters.class)
 public class SSLCertificateTest {
+
+    // Research only: preserve original JUnit parameter indices and names.
+    public static class IsolatedParameters extends Parameterized {
+        public IsolatedParameters(Class<?> type) throws Throwable {
+            super(type);
+            final String shard = System.getProperty("ci.ssl.shard");
+            if (shard == null) {
+                return;
+            }
+            if (!"0".equals(shard) && !"1".equals(shard)) {
+                throw new IllegalArgumentException("Unsupported SSL shard: " + shard);
+            }
+            filter(new org.junit.runner.manipulation.Filter() {
+                @Override
+                public boolean shouldRun(org.junit.runner.Description description) {
+                    if (description.isTest()) {
+                        return description.getMethodName().endsWith("[" + shard + "]");
+                    }
+                    for (org.junit.runner.Description child : description.getChildren()) {
+                        if (shouldRun(child)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+
+                @Override
+                public String describe() {
+                    return "TLS parameter index " + shard;
+                }
+            });
+        }
+    }
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SSLCertificateTest.class);
 
