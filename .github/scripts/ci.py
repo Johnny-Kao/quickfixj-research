@@ -142,10 +142,6 @@ def summarize(lane, output, outcome):
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
             f.write(text)
-    for path in reports(ROOT, output):
-        dest = output / "reports" / path.relative_to(ROOT)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, dest)
     return 0 if status == "PASS" else 1
 
 
@@ -185,7 +181,7 @@ def pack_coverage(lane, output):
 
 def coverage_report(mode, inputs, output):
     # Keep non-Core reports from the native reactor. Merge only matching Core bytecode.
-    main = inputs / ("coverage-full" if mode == "full" else "coverage-standard")
+    main = inputs / ("coverage-input-full" if mode == "full" else "coverage-input-standard")
     shutil.copytree(main / "reports", output)
     core_xml = output / CORE / "target/site/jacoco/jacoco.xml"
     if not core_xml.is_file():
@@ -196,7 +192,7 @@ def coverage_report(mode, inputs, output):
         raise ValueError("Coverage artifacts are not from this checkout")
     if mode == "full":
         return
-    acceptance = inputs / "coverage-acceptance"
+    acceptance = inputs / "coverage-input-acceptance"
     b = json.loads((acceptance / "identity.json").read_text())
     if a != b or class_manifest(main / "classes") != a["classes"]:
         raise ValueError("Source, JDK or Core class identity mismatch; coverage cannot be merged")
