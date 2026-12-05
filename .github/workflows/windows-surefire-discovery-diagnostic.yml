@@ -1,0 +1,59 @@
+name: Windows Surefire discovery diagnostic
+
+on:
+  push:
+    branches:
+      - research/windows-surefire-discovery-diag-20261205
+    paths:
+      - '.github/workflows/windows-surefire-discovery-diagnostic.yml'
+      - '.github/scripts/ci.py'
+      - '.github/scripts/ci_integration.py'
+      - '.github/scripts/test_ci.py'
+      - '.github/scripts/test_ci_integration.py'
+      - '.github/scripts/windows_surefire_probe.py'
+      - 'pom.xml'
+      - 'quickfixj-core/pom.xml'
+      - 'quickfixj-core/src/test/java/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-jdk21:
+    name: Windows / JDK 21 — targeted Surefire probe
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Validate CI scripts
+        run: |
+          python .github/scripts/test_ci.py
+          python .github/scripts/test_ci_integration.py
+
+      - name: Run the eight previously missing test classes
+        env:
+          CI_RESULTS: ${{ runner.temp }}/windows-surefire-probe
+        run: python .github/scripts/windows_surefire_probe.py
+
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-surefire-probe-jdk21
+          path: |
+            ${{ runner.temp }}/windows-surefire-probe/
+            quickfixj-core/target/surefire-reports/
+          if-no-files-found: warn
+          compression-level: 6
