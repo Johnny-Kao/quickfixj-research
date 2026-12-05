@@ -1,0 +1,96 @@
+name: Windows full integration validation
+
+on:
+  push:
+    branches:
+      - research/windows-surefire-discovery-diag-20261205
+    paths:
+      - '.github/workflows/windows-full-integration-validation.yml'
+      - '.github/scripts/ci.py'
+      - '.github/scripts/ci_integration.py'
+      - '.github/scripts/test_ci.py'
+      - '.github/scripts/test_ci_integration.py'
+      - 'quickfixj-core/src/test/java/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-full-integration-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contract:
+    name: CI contract tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Validate CI policy and evidence helpers
+        run: |
+          python .github/scripts/test_ci.py
+          python .github/scripts/test_ci_integration.py
+
+  windows:
+    needs: contract
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - java: 8
+            order: full-first
+          - java: 11
+            order: split-first
+          - java: 21
+            order: full-first
+    name: Windows / JDK ${{ matrix.java }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: candidate
+
+      - uses: actions/checkout@v7
+        with:
+          ref: 6f20b7ed1f6b85c2bbe05d5ab6212c9766fd5602
+          path: baseline
+
+      - uses: al-cheb/configure-pagefile-action@v1.5
+        with:
+          minimum-size: 8GB
+          maximum-size: 16GB
+          disk-root: 'C:'
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: ${{ matrix.java }}
+          cache: maven
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Compare original reactor and split CI
+        env:
+          CI_ORDER: ${{ matrix.order }}
+          CI_COVERAGE: 'false'
+          CI_MATRIX_OS: windows-latest
+          CI_MATRIX_JAVA: ${{ matrix.java }}
+          CI_RESULTS: ${{ runner.temp }}/ci-integration-results
+        run: python candidate/.github/scripts/ci_integration.py
+
+      - name: Upload comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-integration-evidence-${{ matrix.java }}
+          path: ${{ runner.temp }}/ci-integration-results/
+          if-no-files-found: error
+          compression-level: 6
