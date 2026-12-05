@@ -93,5 +93,39 @@ class Evidence(unittest.TestCase):
                                        "quickfix/Session", "LINE")], (1, 9))
 
 
+class CoverageComparison(unittest.TestCase):
+    def test_identical_coverage_counters_pass(self):
+        signature = {
+            ("core/jacoco.xml", "#TOTAL", "LINE"): (2, 18),
+            ("core/jacoco.xml", "quickfix/Session", "BRANCH"): (1, 9),
+        }
+        result = integration.compare_coverage_signatures(signature, dict(signature))
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(result["differing_counters"], 0)
+
+    def test_counter_value_variance_is_reported_without_failing_inventory(self):
+        full = {
+            ("core/jacoco.xml", "#TOTAL", "BRANCH"): (1, 9),
+            ("core/jacoco.xml", "quickfix/Session", "INSTRUCTION"): (3, 27),
+        }
+        split = {
+            ("core/jacoco.xml", "#TOTAL", "BRANCH"): (0, 10),
+            ("core/jacoco.xml", "quickfix/Session", "INSTRUCTION"): (4, 26),
+        }
+        result = integration.compare_coverage_signatures(full, split)
+        self.assertEqual(result["status"], "PASS_WITH_VARIANCE")
+        self.assertEqual(result["differing_counters"], 2)
+        self.assertEqual(result["differences"][0]["missed_delta"], -1)
+        self.assertEqual(result["differences"][0]["covered_delta"], 1)
+
+    def test_coverage_counter_inventory_mismatch_fails(self):
+        full = {("core/jacoco.xml", "quickfix/Session", "BRANCH"): (1, 9)}
+        split = {("core/jacoco.xml", "quickfix/Other", "BRANCH"): (1, 9)}
+        result = integration.compare_coverage_signatures(full, split)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(len(result["missing_from_split"]), 1)
+        self.assertEqual(len(result["extra_in_split"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
