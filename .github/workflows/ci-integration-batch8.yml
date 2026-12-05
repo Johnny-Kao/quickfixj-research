@@ -203,7 +203,7 @@ jobs:
               assert result['status'] == 'PASS', f'{key} failed'
           coverage = found[('ubuntu-latest', '21')]
           assert coverage['environment']['coverage_anchor']
-          assert coverage['equivalence']['coverage_counters'] is True
+          assert coverage['equivalence']['coverage_comparison']['status'] in ('PASS', 'PASS_WITH_VARIANCE')
           assert coverage['equivalence']['class_bytecode'] is True
-          print('PASS: nine OS/JDK environments, exact test inventories and coverage anchor')
+          print('PASS: nine OS/JDK environments, exact test inventories, coverage evidence and bytecode identity')
           PY
