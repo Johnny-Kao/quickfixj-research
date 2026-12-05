@@ -19,7 +19,10 @@ LANES = {
     "full": [("reactor", ["install"])],
     "standard": [("reactor", ["install", "-DskipAT=true"])],
     "acceptance": [
-        ("build", ["-pl", "quickfixj-orchestration,quickfixj-messages/quickfixj-messages-all,quickfixj-core", "-am", "install", "-DskipTests"]),
+        # Standard has already installed the complete candidate reactor. Recompile
+        # only Core tests here; rebuilding quickfixj-messages-all in a partial
+        # reactor breaks its generated FIXT 1.1 source dependency.
+        ("build", ["-pl", "quickfixj-core", "test-compile", "-DskipTests"]),
         ("acceptance", ["-pl", "quickfixj-core", "-Dtest=AcceptanceTestSuite",
                         "jacoco:prepare-agent", "surefire:test", "jacoco:report"]),
     ],
