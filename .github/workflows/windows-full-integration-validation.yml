@@ -80,7 +80,7 @@ jobs:
       - name: Compare original reactor and split CI
         env:
           CI_ORDER: ${{ matrix.order }}
-          CI_COVERAGE: 'false'
+          CI_COVERAGE: 'true'
           CI_MATRIX_OS: windows-latest
           CI_MATRIX_JAVA: ${{ matrix.java }}
           CI_RESULTS: ${{ runner.temp }}/ci-integration-results
