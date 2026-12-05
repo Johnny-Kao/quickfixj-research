@@ -78,8 +78,7 @@ class Policy(unittest.TestCase):
     def test_acceptance_reuses_single_build(self):
         stages = ci.LANES["acceptance"]
         self.assertEqual(len(stages), 2)
-        self.assertEqual(stages[0], ("build", ["-pl", "quickfixj-orchestration,quickfixj-messages/quickfixj-messages-all,quickfixj-core",
-                                               "-am", "install", "-DskipTests"]))
+        self.assertEqual(stages[0], ("build", ["-pl", "quickfixj-core", "test-compile", "-DskipTests"]))
         self.assertIn("-Dtest=AcceptanceTestSuite", stages[1][1])
         self.assertIn("surefire:test", stages[1][1])
         self.assertNotIn("install", stages[1][1])
