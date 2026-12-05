@@ -1,6 +1,7 @@
 """Unit tests for Batch 8 inventory and coverage equivalence helpers."""
 import importlib.util
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 
@@ -11,6 +12,26 @@ spec.loader.exec_module(integration)
 
 
 class Evidence(unittest.TestCase):
+    def test_acceptance_uses_an_independent_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "candidate"
+            root.mkdir()
+            subprocess.run(["git", "init", str(root)], check=True,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            subprocess.run(["git", "config", "user.name", "CI Test"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.email", "ci@example.invalid"], cwd=root, check=True)
+            (root / "tracked.txt").write_text("committed", encoding="utf-8")
+            subprocess.run(["git", "add", "tracked.txt"], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-m", "fixture"], cwd=root, check=True,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+            checkout = integration.add_acceptance_worktree(root, Path(tmp) / "acceptance")
+            self.assertEqual((checkout / "tracked.txt").read_text(encoding="utf-8"), "committed")
+            (root / "tracked.txt").write_text("changed in standard", encoding="utf-8")
+            self.assertEqual((checkout / "tracked.txt").read_text(encoding="utf-8"), "committed")
+            subprocess.run(["git", "worktree", "remove", "--force", str(checkout)],
+                           cwd=root, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
     def test_manifest_preserves_module_identity_and_state(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
