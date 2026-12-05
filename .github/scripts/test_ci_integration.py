@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 script = Path(__file__).with_name("ci_integration.py")
 spec = importlib.util.spec_from_file_location("ci_integration", script)
@@ -12,6 +13,18 @@ spec.loader.exec_module(integration)
 
 
 class Evidence(unittest.TestCase):
+    def test_lane_runtime_error_is_preserved_as_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "root"
+            root.mkdir()
+            output = Path(tmp) / "output"
+            with patch.object(integration.ci, "run_lane",
+                              side_effect=RuntimeError("stdout stream failure")):
+                result = integration.execute_lane(root, "full", output)
+            self.assertEqual(result["status"], "EVIDENCE_FAILED")
+            self.assertIn("stdout stream failure", result["error"])
+            self.assertTrue((output / "result.json").is_file())
+
     def test_acceptance_uses_an_independent_worktree(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "candidate"
