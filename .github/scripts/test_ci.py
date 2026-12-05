@@ -11,6 +11,18 @@ spec.loader.exec_module(ci)
 
 
 class Diagnostics(unittest.TestCase):
+    def test_configure_stdout_uses_utf8_with_replacement(self):
+        class Stream:
+            def __init__(self):
+                self.options = None
+
+            def reconfigure(self, **options):
+                self.options = options
+
+        stream = Stream()
+        ci.configure_stdout(stream)
+        self.assertEqual(stream.options, {"encoding": "utf-8", "errors": "replace"})
+
     def test_success_requires_evidence(self):
         stage = [{"stage": "reactor", "exit": 0}]
         self.assertEqual(ci.classify("success", stage, {"tests": 1, "failed": 0, "errors": 0}), "PASS")
