@@ -34,7 +34,6 @@ def main():
     ci.LANES["windows-probe"] = [(
         "probe",
         [
-            "-pl", "quickfixj-core", "-am",
             f"-Dtest={class_list}",
             "-Dsurefire.failIfNoSpecifiedTests=false",
             "-DskipAT=true",
