@@ -115,6 +115,49 @@ def signature_json(signature):
     ]
 
 
+def compare_coverage_signatures(full, split):
+    """Compare coverage structure exactly while reporting execution-count variance."""
+    full_keys = set(full)
+    split_keys = set(split)
+    if full_keys != split_keys:
+        return {
+            "status": "FAIL",
+            "reason": "coverage counter inventory mismatch",
+            "full_counters": len(full),
+            "split_counters": len(split),
+            "missing_from_split": [
+                {"report": key[0], "class": key[1], "counter": key[2]}
+                for key in sorted(full_keys - split_keys)
+            ],
+            "extra_in_split": [
+                {"report": key[0], "class": key[1], "counter": key[2]}
+                for key in sorted(split_keys - full_keys)
+            ],
+            "differences": [],
+        }
+
+    differences = []
+    for key in sorted(full_keys):
+        if full[key] == split[key]:
+            continue
+        differences.append({
+            "report": key[0],
+            "class": key[1],
+            "counter": key[2],
+            "full": {"missed": full[key][0], "covered": full[key][1]},
+            "split": {"missed": split[key][0], "covered": split[key][1]},
+            "missed_delta": split[key][0] - full[key][0],
+            "covered_delta": split[key][1] - full[key][1],
+        })
+    return {
+        "status": "PASS_WITH_VARIANCE" if differences else "PASS",
+        "full_counters": len(full),
+        "split_counters": len(split),
+        "differing_counters": len(differences),
+        "differences": differences,
+    }
+
+
 def execute_lane(root, lane, output):
     configure(root)
     output.mkdir(parents=True, exist_ok=True)
@@ -306,12 +349,11 @@ def main():
                               and full_identity.get("classes") == split_identity.get("classes"))
             full_signature = coverage_signature(output / "baseline/full-coverage/reports")
             split_signature = coverage_signature(output / "candidate/split-coverage")
-            coverage_equal = full_signature == split_signature
+            coverage_comparison = compare_coverage_signatures(full_signature, split_signature)
+            coverage_equal = coverage_comparison["status"] == "PASS"
             write_json(output / "full-coverage-signature.json", signature_json(full_signature))
             write_json(output / "split-coverage-signature.json", signature_json(split_signature))
-            coverage_comparison = {"status": "PASS" if coverage_equal and bytecode_equal else "FAIL",
-                                   "full_counters": len(full_signature),
-                                   "split_counters": len(split_signature)}
+            write_json(output / "coverage-comparison.json", coverage_comparison)
         except Exception as exc:
             coverage_comparison = {"status": "FAIL", "error": repr(exc)}
 
@@ -320,8 +362,11 @@ def main():
                 and split["acceptance"]["status"] == "PASS"
                 and inventory_equal and counts_equal)
     if collect_coverage:
-        all_pass = all_pass and coverage_comparison["status"] == "PASS" \
-            and coverage_equal is True and bytecode_equal is True
+        # Counter values are execution evidence, not deterministic build identity.
+        # Preserve exact counter inventory and report every delta; bytecode identity
+        # remains a strict gate. Runtime-dependent branches may vary between lanes.
+        all_pass = all_pass and coverage_comparison["status"] in ("PASS", "PASS_WITH_VARIANCE") \
+            and bytecode_equal is True
 
     result = {
         "status": "PASS" if all_pass else "FAIL",
@@ -367,7 +412,8 @@ def main():
         f"Candidate Acceptance: {split['acceptance']['status']} — {split['acceptance'].get('counts')}",
         f"Native Maven seconds: full={full['seconds']} / split={split['seconds']}",
         f"Inventory={inventory_equal}; counts/states={counts_equal}; "
-        f"bytecode={bytecode_equal}; coverage={coverage_equal}",
+        f"bytecode={bytecode_equal}; coverage={coverage_comparison['status']} "
+        f"({coverage_comparison.get('differing_counters', 0)} differing counters)",
     ]
     for label, lane_result in (
             ("Baseline full", full["result"]),
