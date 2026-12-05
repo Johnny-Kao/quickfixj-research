@@ -1,0 +1,205 @@
+name: CI full integration acceptance batch 8
+
+on:
+  push:
+    branches: [research/ci-test-execution-batch7-20261205]
+    paths:
+      - '.github/workflows/ci-integration-batch8.yml'
+      - '.github/scripts/ci_integration.py'
+      - '.github/scripts/test_ci_integration.py'
+      - '.github/scripts/ci.py'
+      - '.github/scripts/test_ci.py'
+      - '.github/workflows/maven.yml'
+      - '.github/workflows/maven-execute.yml'
+      - 'quickfixj-core/src/test/java/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    name: CI contract tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: candidate
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Validate CI policy and evidence helpers
+        run: |
+          python candidate/.github/scripts/test_ci.py
+          python candidate/.github/scripts/test_ci_integration.py
+
+  unix:
+    needs: contract
+    runs-on: \${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - os: ubuntu-latest
+            java: 8
+            order: full-first
+            coverage: false
+          - os: ubuntu-latest
+            java: 11
+            order: split-first
+            coverage: false
+          - os: ubuntu-latest
+            java: 21
+            order: full-first
+            coverage: true
+          - os: macOS-15
+            java: 8
+            order: split-first
+            coverage: false
+          - os: macOS-15
+            java: 11
+            order: full-first
+            coverage: false
+          - os: macOS-15
+            java: 21
+            order: split-first
+            coverage: false
+    name: \${{ matrix.os }} / JDK \${{ matrix.java }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: candidate
+      - uses: actions/checkout@v7
+        with:
+          ref: 6f20b7ed1f6b85c2bbe05d5ab6212c9766fd5602
+          path: baseline
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: \${{ matrix.java }}
+          cache: maven
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Compare original reactor and split CI
+        env:
+          CI_ORDER: \${{ matrix.order }}
+          CI_COVERAGE: \${{ matrix.coverage }}
+          CI_MATRIX_OS: \${{ matrix.os }}
+          CI_MATRIX_JAVA: \${{ matrix.java }}
+          CI_RESULTS: \${{ runner.temp }}/ci-integration-results
+        run: python candidate/.github/scripts/ci_integration.py
+      - name: Upload comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: batch8-evidence-\${{ matrix.os }}-\${{ matrix.java }}
+          path: \${{ runner.temp }}/ci-integration-results/
+          if-no-files-found: error
+          compression-level: 6
+
+  windows:
+    needs: contract
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - java: 8
+            order: full-first
+          - java: 11
+            order: split-first
+          - java: 21
+            order: full-first
+    name: windows-latest / JDK \${{ matrix.java }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: candidate
+      - uses: actions/checkout@v7
+        with:
+          ref: 6f20b7ed1f6b85c2bbe05d5ab6212c9766fd5602
+          path: baseline
+      - uses: al-cheb/configure-pagefile-action@v1.5
+        with:
+          minimum-size: 8GB
+          maximum-size: 16GB
+          disk-root: 'C:'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: \${{ matrix.java }}
+          cache: maven
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Compare original reactor and split CI
+        env:
+          CI_ORDER: \${{ matrix.order }}
+          CI_COVERAGE: 'false'
+          CI_MATRIX_OS: windows-latest
+          CI_MATRIX_JAVA: \${{ matrix.java }}
+          CI_RESULTS: \${{ runner.temp }}/ci-integration-results
+        run: python candidate/.github/scripts/ci_integration.py
+      - name: Upload comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: batch8-evidence-windows-latest-\${{ matrix.java }}
+          path: \${{ runner.temp }}/ci-integration-results/
+          if-no-files-found: error
+          compression-level: 6
+
+  audit:
+    needs: [contract, unix, windows]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: batch8-evidence-*
+          path: evidence
+      - name: Audit all nine native environments
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          expected = {
+              (os_name, str(java))
+              for os_name in ('ubuntu-latest', 'macOS-15', 'windows-latest')
+              for java in (8, 11, 21)
+          }
+          found = {}
+          for path in Path('evidence').rglob('integration.json'):
+              data = json.loads(path.read_text())
+              env = data['environment']
+              key = (env['os'], env['java'])
+              assert key not in found, f'duplicate matrix result: {key}'
+              found[key] = data
+          missing = expected - set(found)
+          extra = set(found) - expected
+          print('Matrix results:', len(found), 'missing:', sorted(missing), 'extra:', sorted(extra))
+          assert not missing and not extra
+          for key in sorted(expected):
+              result = found[key]
+              print(key, result['status'],
+                    result['baseline'].get('counts'),
+                    result['candidate'].get('counts'),
+                    result['equivalence'])
+              assert result['status'] == 'PASS', f'{key} failed'
+          coverage = found[('ubuntu-latest', '21')]
+          assert coverage['environment']['coverage_anchor']
+          assert coverage['equivalence']['coverage_counters'] is True
+          assert coverage['equivalence']['class_bytecode'] is True
+          print('PASS: nine OS/JDK environments, exact test inventories and coverage anchor')
+          PY

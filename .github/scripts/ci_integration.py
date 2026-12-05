@@ -1,0 +1,365 @@
+#!/usr/bin/env python3
+"""Compare the original full reactor with the candidate split CI on the same native matrix."""
+from collections import Counter
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+import ci
+
+CANDIDATE_ROOT = Path(__file__).resolve().parents[2]
+BASELINE_ROOT = CANDIDATE_ROOT.parent / "baseline"
+DEFAULT_OUTPUT = CANDIDATE_ROOT.parent / "ci-integration-results"
+COUNT_KEYS = ("tests", "passed", "failed", "errors", "skipped")
+
+
+def configure(root):
+    ci.ROOT = root
+    ci.COMMON = [
+        "-B", "-V", "-Dmaven.javadoc.skip=true", "-PskipBundlePlugin,minimal-fix-latest",
+        "-Djava.util.logging.config.file=" + (root / ci.CORE / "src/test/resources/logging.properties").as_posix(),
+        "-Dhttp.keepAlive=false", "-Dmaven.wagon.http.pool=false",
+        "-Dmaven.wagon.httpconnectionManager.ttlSeconds=120",
+    ]
+
+
+def write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+
+
+def copy_reports(root, destination):
+    destination.mkdir(parents=True, exist_ok=True)
+    copied = 0
+    for source in ci.reports(root):
+        target = destination / source.relative_to(root)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+        copied += 1
+    return copied
+
+
+def manifest_from_reports(report_root):
+    cases = Counter()
+    report_files = sorted(report_root.rglob("TEST-*.xml"))
+    if not report_files:
+        raise ValueError(f"No Surefire reports under {report_root}")
+    for path in report_files:
+        suite = ET.parse(path).getroot()
+        entries = suite.findall("testcase")
+        if len(entries) != int(suite.attrib.get("tests", "-1")):
+            raise ValueError(f"Incomplete Surefire report: {path}")
+        parts = path.relative_to(report_root).parts
+        module = "/".join(parts[:-3]) or "."
+        for case in entries:
+            if case.find("failure") is not None:
+                state = "failure"
+            elif case.find("error") is not None:
+                state = "error"
+            elif case.find("skipped") is not None:
+                state = "skipped"
+            else:
+                state = "passed"
+            cases[(module, case.get("classname", suite.get("name", "")),
+                   case.attrib["name"], state)] += 1
+    if not cases:
+        raise ValueError(f"No test cases in Surefire reports under {report_root}")
+    return cases
+
+
+def manifest_json(cases):
+    return [
+        {"module": key[0], "class": key[1], "test": key[2], "state": key[3], "count": count}
+        for key, count in sorted(cases.items())
+    ]
+
+
+def coverage_signature(report_root):
+    signature = {}
+    reports = sorted(report_root.rglob("jacoco.xml"))
+    if not reports:
+        raise ValueError(f"No JaCoCo XML reports under {report_root}")
+    for path in reports:
+        relative = path.relative_to(report_root).as_posix()
+        report = ET.parse(path).getroot()
+        for counter in report.findall("./counter"):
+            key = (relative, "#TOTAL", counter.attrib["type"])
+            signature[key] = (int(counter.attrib["missed"]), int(counter.attrib["covered"]))
+        for cls in report.findall(".//class"):
+            class_name = cls.attrib["name"]
+            for counter in cls.findall("counter"):
+                key = (relative, class_name, counter.attrib["type"])
+                signature[key] = (int(counter.attrib["missed"]), int(counter.attrib["covered"]))
+    if not signature:
+        raise ValueError(f"No coverage counters under {report_root}")
+    return signature
+
+
+def signature_json(signature):
+    return [
+        {"report": key[0], "class": key[1], "counter": key[2],
+         "missed": value[0], "covered": value[1]}
+        for key, value in sorted(signature.items())
+    ]
+
+
+def execute_lane(root, lane, output):
+    configure(root)
+    code = None
+    summary_code = None
+    try:
+        code = ci.run_lane(lane, output)
+        summary_code = ci.summarize(lane, output, "success" if code == 0 else "failure")
+        result_path = output / "result.json"
+        result = json.loads(result_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        result = {"lane": lane, "status": "EVIDENCE_FAILED", "error": repr(exc),
+                  "counts": {key: 0 for key in COUNT_KEYS}, "stages": []}
+    result["command_exit"] = code
+    result["summary_exit"] = summary_code
+    return result
+
+
+def pack_coverage(root, lane, destination):
+    configure(root)
+    try:
+        ci.pack_coverage(lane, destination)
+        return {"status": "PASS"}
+    except Exception as exc:
+        return {"status": "FAIL", "error": repr(exc)}
+
+
+def clean_between(root, log_path):
+    configure(root)
+    command = ci.maven_command(["clean"])
+    started = time.monotonic()
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open("w", encoding="utf-8") as log:
+        process = subprocess.run(command, cwd=root, stdout=log,
+                                 stderr=subprocess.STDOUT, text=True,
+                                 encoding="utf-8", errors="replace")
+    return {"exit": process.returncode, "seconds": round(time.monotonic() - started, 2),
+            "command": command}
+
+
+def stage_seconds(result):
+    return round(sum(float(stage.get("seconds", 0)) for stage in result.get("stages", [])), 2)
+
+
+def run_full(baseline_root, output, collect_coverage):
+    lane_dir = output / "full-run"
+    result = execute_lane(baseline_root, "full", lane_dir)
+    reports_dir = output / "full-reports"
+    report_files = copy_reports(baseline_root, reports_dir)
+    try:
+        manifest = manifest_from_reports(reports_dir)
+        write_json(output / "full-manifest.json", manifest_json(manifest))
+        manifest_error = None
+    except Exception as exc:
+        manifest = Counter()
+        manifest_error = repr(exc)
+    coverage = {"status": "NOT_RUN"}
+    if collect_coverage and result["status"] == "PASS":
+        coverage = pack_coverage(baseline_root, "full", output / "full-coverage")
+    return {"result": result, "manifest": manifest, "manifest_error": manifest_error,
+            "report_files": report_files, "coverage": coverage,
+            "seconds": stage_seconds(result)}
+
+
+def run_split(candidate_root, output, collect_coverage):
+    standard_dir = output / "standard-run"
+    standard = execute_lane(candidate_root, "standard", standard_dir)
+    standard_reports = output / "standard-reports"
+    standard_files = copy_reports(candidate_root, standard_reports)
+    try:
+        standard_manifest = manifest_from_reports(standard_reports)
+        write_json(output / "standard-manifest.json", manifest_json(standard_manifest))
+        standard_manifest_error = None
+    except Exception as exc:
+        standard_manifest = Counter()
+        standard_manifest_error = repr(exc)
+
+    standard_coverage = {"status": "NOT_RUN"}
+    if collect_coverage and standard["status"] == "PASS":
+        standard_coverage = pack_coverage(candidate_root, "standard",
+                                          output / "standard-coverage")
+
+    # Acceptance is a separate native CI job. Clean targets to reproduce its fresh checkout;
+    # preserve the Maven dependency cache and the already-collected Standard evidence.
+    reset = clean_between(candidate_root, output / "clean-before-acceptance.log")
+
+    acceptance_dir = output / "acceptance-run"
+    acceptance = execute_lane(candidate_root, "acceptance", acceptance_dir)
+    acceptance_reports = output / "acceptance-reports"
+    acceptance_files = copy_reports(candidate_root, acceptance_reports)
+    try:
+        acceptance_manifest = manifest_from_reports(acceptance_reports)
+        write_json(output / "acceptance-manifest.json", manifest_json(acceptance_manifest))
+        acceptance_manifest_error = None
+    except Exception as exc:
+        acceptance_manifest = Counter()
+        acceptance_manifest_error = repr(exc)
+
+    acceptance_coverage = {"status": "NOT_RUN"}
+    split_coverage = {"status": "NOT_RUN"}
+    if collect_coverage and acceptance["status"] == "PASS":
+        acceptance_coverage = pack_coverage(candidate_root, "acceptance",
+                                             output / "acceptance-coverage")
+    if collect_coverage and standard_coverage["status"] == "PASS" and acceptance_coverage["status"] == "PASS":
+        try:
+            inputs = output / "split-coverage-inputs"
+            inputs.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(output / "standard-coverage", inputs / "coverage-input-standard")
+            shutil.copytree(output / "acceptance-coverage", inputs / "coverage-input-acceptance")
+            configure(candidate_root)
+            ci.coverage_report("split", inputs, output / "split-coverage")
+            split_coverage = {"status": "PASS"}
+        except Exception as exc:
+            split_coverage = {"status": "FAIL", "error": repr(exc)}
+
+    combined = Counter(standard_manifest)
+    combined.update(acceptance_manifest)
+    write_json(output / "split-manifest.json", manifest_json(combined))
+    return {
+        "standard": standard, "acceptance": acceptance,
+        "standard_manifest": standard_manifest, "acceptance_manifest": acceptance_manifest,
+        "manifest": combined,
+        "manifest_errors": {"standard": standard_manifest_error,
+                            "acceptance": acceptance_manifest_error},
+        "report_files": {"standard": standard_files, "acceptance": acceptance_files},
+        "reset": reset, "standard_coverage": standard_coverage,
+        "acceptance_coverage": acceptance_coverage, "coverage": split_coverage,
+        "seconds": round(stage_seconds(standard) + stage_seconds(acceptance), 2),
+    }
+
+
+def sum_counts(*results):
+    return {key: sum(int(result.get("counts", {}).get(key, 0)) for result in results)
+            for key in COUNT_KEYS}
+
+
+def main():
+    order = os.environ.get("CI_ORDER", "full-first")
+    if order not in ("full-first", "split-first"):
+        raise ValueError(f"Unsupported CI_ORDER: {order}")
+    if not BASELINE_ROOT.is_dir():
+        raise FileNotFoundError(f"Baseline checkout not found: {BASELINE_ROOT}")
+    output = Path(os.environ.get("CI_RESULTS", str(DEFAULT_OUTPUT))).resolve()
+    if output.exists():
+        shutil.rmtree(output)
+    output.mkdir(parents=True)
+
+    collect_coverage = os.environ.get("CI_COVERAGE", "false").lower() == "true"
+    baseline_sha = subprocess.check_output(["git", "rev-parse", "HEAD"],
+                                           cwd=BASELINE_ROOT, text=True).strip()
+    candidate_sha = subprocess.check_output(["git", "rev-parse", "HEAD"],
+                                            cwd=CANDIDATE_ROOT, text=True).strip()
+    environment = {
+        "os": os.environ.get("CI_MATRIX_OS", os.environ.get("RUNNER_OS", "unknown")),
+        "java": str(os.environ.get("CI_MATRIX_JAVA", "unknown")),
+        "order": order,
+        "coverage_anchor": collect_coverage,
+        "baseline_sha": baseline_sha,
+        "candidate_sha": candidate_sha,
+    }
+
+    if order == "full-first":
+        full = run_full(BASELINE_ROOT, output / "baseline", collect_coverage)
+        split = run_split(CANDIDATE_ROOT, output / "candidate", collect_coverage)
+    else:
+        split = run_split(CANDIDATE_ROOT, output / "candidate", collect_coverage)
+        full = run_full(BASELINE_ROOT, output / "baseline", collect_coverage)
+
+    inventory_equal = (bool(full["manifest"]) and bool(split["manifest"])
+                       and full["manifest"] == split["manifest"])
+    counts_equal = (full["result"].get("counts", {}) ==
+                    sum_counts(split["standard"], split["acceptance"]))
+    reset_ok = split["reset"]["exit"] == 0
+    coverage_equal = None
+    bytecode_equal = None
+    coverage_comparison = {"status": "NOT_RUN"}
+    if collect_coverage and full["coverage"]["status"] == "PASS" \
+            and split["coverage"]["status"] == "PASS":
+        try:
+            full_identity = json.loads((output / "baseline/full-coverage/identity.json").read_text())
+            split_identity = json.loads((output / "candidate/standard-coverage/identity.json").read_text())
+            bytecode_equal = (full_identity.get("java") == split_identity.get("java")
+                              and full_identity.get("classes") == split_identity.get("classes"))
+            full_signature = coverage_signature(output / "baseline/full-coverage/reports")
+            split_signature = coverage_signature(output / "candidate/split-coverage")
+            coverage_equal = full_signature == split_signature
+            write_json(output / "full-coverage-signature.json", signature_json(full_signature))
+            write_json(output / "split-coverage-signature.json", signature_json(split_signature))
+            coverage_comparison = {"status": "PASS" if coverage_equal and bytecode_equal else "FAIL",
+                                   "full_counters": len(full_signature),
+                                   "split_counters": len(split_signature)}
+        except Exception as exc:
+            coverage_comparison = {"status": "FAIL", "error": repr(exc)}
+
+    all_pass = (full["result"]["status"] == "PASS"
+                and split["standard"]["status"] == "PASS"
+                and split["acceptance"]["status"] == "PASS"
+                and inventory_equal and counts_equal and reset_ok)
+    if collect_coverage:
+        all_pass = all_pass and coverage_comparison["status"] == "PASS" \
+            and coverage_equal is True and bytecode_equal is True
+
+    result = {
+        "status": "PASS" if all_pass else "FAIL",
+        "environment": environment,
+        "baseline": {"status": full["result"]["status"],
+                     "counts": full["result"].get("counts"),
+                     "seconds": full["seconds"],
+                     "manifest_error": full["manifest_error"],
+                     "report_files": full["report_files"],
+                     "coverage": full["coverage"]},
+        "candidate": {
+            "standard": {"status": split["standard"]["status"],
+                         "counts": split["standard"].get("counts")},
+            "acceptance": {"status": split["acceptance"]["status"],
+                           "counts": split["acceptance"].get("counts")},
+            "counts": sum_counts(split["standard"], split["acceptance"]),
+            "seconds": split["seconds"],
+            "reset": split["reset"],
+            "manifest_errors": split["manifest_errors"],
+            "report_files": split["report_files"],
+            "standard_coverage": split["standard_coverage"],
+            "acceptance_coverage": split["acceptance_coverage"],
+            "coverage": split["coverage"],
+        },
+        "equivalence": {
+            "test_inventory": inventory_equal,
+            "test_counts_and_states": counts_equal,
+            "class_bytecode": bytecode_equal,
+            "coverage_counters": coverage_equal,
+            "coverage_comparison": coverage_comparison,
+        },
+    }
+    write_json(output / "integration.json", result)
+
+    lines = [
+        f"## Batch 8 — {result['status']}",
+        f"Environment: {environment['os']} / JDK {environment['java']} ({order})",
+        f"Baseline full: {full['result']['status']} — {full['result'].get('counts')}",
+        f"Candidate Standard: {split['standard']['status']} — {split['standard'].get('counts')}",
+        f"Candidate Acceptance: {split['acceptance']['status']} — {split['acceptance'].get('counts')}",
+        f"Native Maven seconds: full={full['seconds']} / split={split['seconds']} "
+        f"(reset {split['reset']['seconds']}s excluded)",
+        f"Inventory={inventory_equal}; counts/states={counts_equal}; "
+        f"bytecode={bytecode_equal}; coverage={coverage_equal}",
+    ]
+    summary = "\n".join(lines) + "\n"
+    print(summary)
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_path:
+        with open(summary_path, "a", encoding="utf-8") as handle:
+            handle.write(summary)
+    return 0 if all_pass else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
