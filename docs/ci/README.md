@@ -47,7 +47,7 @@ Use the reported Maven exit status when invoking summary (use `failure` for a fa
 
 ## Coverage and rollback
 
-The Ubuntu Java 21 standard lane retains native non-Core coverage XML; Core execution data from both lanes is merged by JaCoCo, using the version in the parent POM. Source commit, JDK and Core class hashes must match. Coverage input artifacts have explicit download destinations. Codecov upload remains restricted to the upstream repository.
+The Ubuntu Java 21 standard lane retains native non-Core coverage XML; Core execution data from both lanes is merged by JaCoCo, using the version in the parent POM. Source commit, JDK and Core class hashes must match exactly. Coverage counter inventories must match; counter-value differences are retained as explicit execution variance rather than treated as a strict equality failure, since time- and state-dependent paths can vary between runs. The comparison artifact records every delta. Coverage input artifacts have explicit download destinations. Codecov upload remains restricted to the upstream repository.
 
 To run the original full-reactor test command, open Actions → Java CI → Run workflow → select `validation=full`. This restores the original Maven testing path for all nine combinations while retaining the CI diagnostics and coverage checks. To permanently revert the workflow, revert the CI change itself. Existing release/nightly workflows are unchanged.
 
