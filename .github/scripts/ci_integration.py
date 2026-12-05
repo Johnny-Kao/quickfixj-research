@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import time
 import xml.etree.ElementTree as ET
 
 import ci
@@ -30,6 +29,15 @@ def configure(root):
 def write_json(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+
+def add_acceptance_worktree(candidate_root, destination):
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        ["git", "worktree", "add", "--detach", str(destination), "HEAD"],
+        cwd=candidate_root, check=True, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, text=True,
+    )
+    return destination
 
 
 def copy_reports(root, destination):
@@ -133,19 +141,6 @@ def pack_coverage(root, lane, destination):
         return {"status": "FAIL", "error": repr(exc)}
 
 
-def clean_between(root, log_path):
-    configure(root)
-    command = ci.maven_command(["clean"])
-    started = time.monotonic()
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    with log_path.open("w", encoding="utf-8") as log:
-        process = subprocess.run(command, cwd=root, stdout=log,
-                                 stderr=subprocess.STDOUT, text=True,
-                                 encoding="utf-8", errors="replace")
-    return {"exit": process.returncode, "seconds": round(time.monotonic() - started, 2),
-            "command": command}
-
-
 def stage_seconds(result):
     return round(sum(float(stage.get("seconds", 0)) for stage in result.get("stages", [])), 2)
 
@@ -188,14 +183,16 @@ def run_split(candidate_root, output, collect_coverage):
         standard_coverage = pack_coverage(candidate_root, "standard",
                                           output / "standard-coverage")
 
-    # Acceptance is a separate native CI job. Clean targets to reproduce its fresh checkout;
-    # preserve the Maven dependency cache and the already-collected Standard evidence.
-    reset = clean_between(candidate_root, output / "clean-before-acceptance.log")
+    # Use a separate Git worktree to reproduce Acceptance's fresh CI checkout.
+    # Windows can keep reactor JARs locked after Standard; Maven clean then fails and
+    # stale Surefire reports contaminate the Acceptance inventory.
+    acceptance_root = output.parent.parent / f"{output.parent.name}-acceptance-worktree"
+    add_acceptance_worktree(candidate_root, acceptance_root)
 
     acceptance_dir = output / "acceptance-run"
-    acceptance = execute_lane(candidate_root, "acceptance", acceptance_dir)
+    acceptance = execute_lane(acceptance_root, "acceptance", acceptance_dir)
     acceptance_reports = output / "acceptance-reports"
-    acceptance_files = copy_reports(candidate_root, acceptance_reports)
+    acceptance_files = copy_reports(acceptance_root, acceptance_reports)
     try:
         acceptance_manifest = manifest_from_reports(acceptance_reports)
         write_json(output / "acceptance-manifest.json", manifest_json(acceptance_manifest))
@@ -207,7 +204,7 @@ def run_split(candidate_root, output, collect_coverage):
     acceptance_coverage = {"status": "NOT_RUN"}
     split_coverage = {"status": "NOT_RUN"}
     if collect_coverage and acceptance["status"] == "PASS":
-        acceptance_coverage = pack_coverage(candidate_root, "acceptance",
+        acceptance_coverage = pack_coverage(acceptance_root, "acceptance",
                                              output / "acceptance-coverage")
     if collect_coverage and standard_coverage["status"] == "PASS" and acceptance_coverage["status"] == "PASS":
         try:
@@ -221,6 +218,11 @@ def run_split(candidate_root, output, collect_coverage):
         except Exception as exc:
             split_coverage = {"status": "FAIL", "error": repr(exc)}
 
+    cleanup = subprocess.run(
+        ["git", "worktree", "remove", "--force", str(acceptance_root)],
+        cwd=candidate_root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, check=False,
+    )
     combined = Counter(standard_manifest)
     combined.update(acceptance_manifest)
     write_json(output / "split-manifest.json", manifest_json(combined))
@@ -231,7 +233,8 @@ def run_split(candidate_root, output, collect_coverage):
         "manifest_errors": {"standard": standard_manifest_error,
                             "acceptance": acceptance_manifest_error},
         "report_files": {"standard": standard_files, "acceptance": acceptance_files},
-        "reset": reset, "standard_coverage": standard_coverage,
+        "acceptance_isolation": {"method": "git-worktree", "cleanup_exit": cleanup.returncode},
+        "standard_coverage": standard_coverage,
         "acceptance_coverage": acceptance_coverage, "coverage": split_coverage,
         "seconds": round(stage_seconds(standard) + stage_seconds(acceptance), 2),
     }
@@ -278,7 +281,6 @@ def main():
                        and full["manifest"] == split["manifest"])
     counts_equal = (full["result"].get("counts", {}) ==
                     sum_counts(split["standard"], split["acceptance"]))
-    reset_ok = split["reset"]["exit"] == 0
     coverage_equal = None
     bytecode_equal = None
     coverage_comparison = {"status": "NOT_RUN"}
@@ -303,7 +305,7 @@ def main():
     all_pass = (full["result"]["status"] == "PASS"
                 and split["standard"]["status"] == "PASS"
                 and split["acceptance"]["status"] == "PASS"
-                and inventory_equal and counts_equal and reset_ok)
+                and inventory_equal and counts_equal)
     if collect_coverage:
         all_pass = all_pass and coverage_comparison["status"] == "PASS" \
             and coverage_equal is True and bytecode_equal is True
@@ -324,7 +326,7 @@ def main():
                            "counts": split["acceptance"].get("counts")},
             "counts": sum_counts(split["standard"], split["acceptance"]),
             "seconds": split["seconds"],
-            "reset": split["reset"],
+            "acceptance_isolation": split["acceptance_isolation"],
             "manifest_errors": split["manifest_errors"],
             "report_files": split["report_files"],
             "standard_coverage": split["standard_coverage"],
@@ -347,8 +349,7 @@ def main():
         f"Baseline full: {full['result']['status']} — {full['result'].get('counts')}",
         f"Candidate Standard: {split['standard']['status']} — {split['standard'].get('counts')}",
         f"Candidate Acceptance: {split['acceptance']['status']} — {split['acceptance'].get('counts')}",
-        f"Native Maven seconds: full={full['seconds']} / split={split['seconds']} "
-        f"(reset {split['reset']['seconds']}s excluded)",
+        f"Native Maven seconds: full={full['seconds']} / split={split['seconds']}",
         f"Inventory={inventory_equal}; counts/states={counts_equal}; "
         f"bytecode={bytecode_equal}; coverage={coverage_equal}",
     ]
