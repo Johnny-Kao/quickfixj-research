@@ -31,15 +31,22 @@ def main():
     integration.configure(ROOT)
 
     class_list = ",".join(name.rsplit(".", 1)[-1] for name in EXPECTED)
-    ci.LANES["windows-probe"] = [(
-        "probe",
-        [
-            f"-Dtest={class_list}",
-            "-Dsurefire.failIfNoSpecifiedTests=false",
-            "-DskipAT=true",
-            "test",
-        ],
-    )]
+    ci.LANES["windows-probe"] = [
+        (
+            "bootstrap",
+            ["install", "-DskipTests", "-DskipAT=true"],
+        ),
+        (
+            "probe",
+            [
+                "-pl", "quickfixj-core",
+                f"-Dtest={class_list}",
+                "-Dsurefire.failIfNoSpecifiedTests=false",
+                "-DskipAT=true",
+                "surefire:test",
+            ],
+        ),
+    ]
 
     result = integration.execute_lane(ROOT, "windows-probe", OUTPUT)
     report_root = ROOT / "quickfixj-core" / "target" / "surefire-reports"
