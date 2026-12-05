@@ -17,6 +17,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-integration-batch8-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   contract:
     name: CI contract tests
@@ -36,7 +40,7 @@ jobs:
 
   unix:
     needs: contract
-    runs-on: \${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -67,7 +71,7 @@ jobs:
             java: 21
             order: split-first
             coverage: false
-    name: \${{ matrix.os }} / JDK \${{ matrix.java }}
+    name: ${{ matrix.os }} / JDK ${{ matrix.java }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -79,25 +83,25 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: corretto
-          java-version: \${{ matrix.java }}
+          java-version: ${{ matrix.java }}
           cache: maven
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Compare original reactor and split CI
         env:
-          CI_ORDER: \${{ matrix.order }}
-          CI_COVERAGE: \${{ matrix.coverage }}
-          CI_MATRIX_OS: \${{ matrix.os }}
-          CI_MATRIX_JAVA: \${{ matrix.java }}
-          CI_RESULTS: \${{ runner.temp }}/ci-integration-results
+          CI_ORDER: ${{ matrix.order }}
+          CI_COVERAGE: ${{ matrix.coverage }}
+          CI_MATRIX_OS: ${{ matrix.os }}
+          CI_MATRIX_JAVA: ${{ matrix.java }}
+          CI_RESULTS: ${{ runner.temp }}/ci-integration-results
         run: python candidate/.github/scripts/ci_integration.py
       - name: Upload comparison evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: batch8-evidence-\${{ matrix.os }}-\${{ matrix.java }}
-          path: \${{ runner.temp }}/ci-integration-results/
+          name: batch8-evidence-${{ matrix.os }}-${{ matrix.java }}
+          path: ${{ runner.temp }}/ci-integration-results/
           if-no-files-found: error
           compression-level: 6
 
@@ -116,7 +120,7 @@ jobs:
             order: split-first
           - java: 21
             order: full-first
-    name: windows-latest / JDK \${{ matrix.java }}
+    name: windows-latest / JDK ${{ matrix.java }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -133,25 +137,25 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: corretto
-          java-version: \${{ matrix.java }}
+          java-version: ${{ matrix.java }}
           cache: maven
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Compare original reactor and split CI
         env:
-          CI_ORDER: \${{ matrix.order }}
+          CI_ORDER: ${{ matrix.order }}
           CI_COVERAGE: 'false'
           CI_MATRIX_OS: windows-latest
-          CI_MATRIX_JAVA: \${{ matrix.java }}
-          CI_RESULTS: \${{ runner.temp }}/ci-integration-results
+          CI_MATRIX_JAVA: ${{ matrix.java }}
+          CI_RESULTS: ${{ runner.temp }}/ci-integration-results
         run: python candidate/.github/scripts/ci_integration.py
       - name: Upload comparison evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: batch8-evidence-windows-latest-\${{ matrix.java }}
-          path: \${{ runner.temp }}/ci-integration-results/
+          name: batch8-evidence-windows-latest-${{ matrix.java }}
+          path: ${{ runner.temp }}/ci-integration-results/
           if-no-files-found: error
           compression-level: 6
 
