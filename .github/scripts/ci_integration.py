@@ -117,6 +117,7 @@ def signature_json(signature):
 
 def execute_lane(root, lane, output):
     configure(root)
+    output.mkdir(parents=True, exist_ok=True)
     code = None
     summary_code = None
     try:
@@ -125,8 +126,20 @@ def execute_lane(root, lane, output):
         result_path = output / "result.json"
         result = json.loads(result_path.read_text(encoding="utf-8"))
     except Exception as exc:
-        result = {"lane": lane, "status": "EVIDENCE_FAILED", "error": repr(exc),
+        result = {"lane": lane, "status": "EVIDENCE_FAILED",
+                  "error": f"{type(exc).__name__}: {exc}",
                   "counts": {key: 0 for key in COUNT_KEYS}, "stages": []}
+        stages_path = output / "stages.json"
+        if stages_path.is_file():
+            try:
+                result["stages"] = json.loads(stages_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+        try:
+            write_json(output / "result.json", result)
+        except OSError as write_error:
+            result["result_write_error"] = repr(write_error)
+        print(f"CI evidence error in {lane}: {result['error']}", flush=True)
     result["command_exit"] = code
     result["summary_exit"] = summary_code
     return result
@@ -314,6 +327,7 @@ def main():
         "status": "PASS" if all_pass else "FAIL",
         "environment": environment,
         "baseline": {"status": full["result"]["status"],
+                     "error": full["result"].get("error"),
                      "counts": full["result"].get("counts"),
                      "seconds": full["seconds"],
                      "manifest_error": full["manifest_error"],
@@ -321,8 +335,10 @@ def main():
                      "coverage": full["coverage"]},
         "candidate": {
             "standard": {"status": split["standard"]["status"],
+                         "error": split["standard"].get("error"),
                          "counts": split["standard"].get("counts")},
             "acceptance": {"status": split["acceptance"]["status"],
+                           "error": split["acceptance"].get("error"),
                            "counts": split["acceptance"].get("counts")},
             "counts": sum_counts(split["standard"], split["acceptance"]),
             "seconds": split["seconds"],
@@ -353,6 +369,13 @@ def main():
         f"Inventory={inventory_equal}; counts/states={counts_equal}; "
         f"bytecode={bytecode_equal}; coverage={coverage_equal}",
     ]
+    for label, lane_result in (
+            ("Baseline full", full["result"]),
+            ("Candidate Standard", split["standard"]),
+            ("Candidate Acceptance", split["acceptance"]),
+    ):
+        if lane_result.get("error"):
+            lines.append(f"{label} evidence error: {lane_result['error']}")
     summary = "\n".join(lines) + "\n"
     print(summary)
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
