@@ -43,6 +43,12 @@ def maven_command(args):
     return wrapper() + COMMON + args
 
 
+def configure_stdout(stream=None):
+    stream = sys.stdout if stream is None else stream
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def reports(root, exclude=None):
     # Snapshot original reports only; never include the report output directory.
     return sorted(p for p in root.glob("**/target/surefire-reports/TEST-*.xml")
@@ -94,6 +100,7 @@ def write_json(path, data):
 
 
 def run_lane(lane, output):
+    configure_stdout()
     output.mkdir(parents=True, exist_ok=True)
     stages = []
     for stage, args in LANES[lane]:
@@ -106,10 +113,16 @@ def run_lane(lane, output):
             proc = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True,
                                     encoding="utf-8", errors="replace")
-            for line in proc.stdout:
-                print(line, end="", flush=True)
-                log.write(line)
-            code = proc.wait()
+            try:
+                for line in proc.stdout:
+                    log.write(line)
+                    print(line, end="", flush=True)
+                code = proc.wait()
+            except BaseException:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
+                raise
         stages.append({"stage": stage, "exit": code,
                        "seconds": round(time.monotonic() - start, 2),
                        "arguments": args, "command": display})
@@ -220,7 +233,7 @@ def coverage_report(mode, inputs, output):
 
 
 def main():
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    configure_stdout()
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("run", "summary", "pack-coverage"):
