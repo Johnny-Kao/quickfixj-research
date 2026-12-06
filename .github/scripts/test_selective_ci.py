@@ -27,6 +27,35 @@ class SelectionPolicy(unittest.TestCase):
                                 "quickfixj-base/src/main/java/quickfix/Field.java"])
         self.assertEqual(plan["mode"], "full")
 
+    def test_java_impact_selects_isolated_module(self):
+        graph = ({"quickfixj-dictgenerator": "quickfixj-dictgenerator",
+                  "quickfixj-core": "quickfixj-core",
+                  "quickfixj-distribution": "quickfixj-distribution"},
+                 {"quickfixj-dictgenerator": set(),
+                  "quickfixj-core": set(),
+                  "quickfixj-distribution": {"quickfixj-dictgenerator"}})
+        with patch.object(planner, "dependency_graph", return_value=graph):
+            result = planner.resolve(["quickfixj-dictgenerator/src/main/java/org/quickfixj/Generator.java"])
+        self.assertEqual(result["mode"], "module")
+        self.assertEqual(result["selected_module"], "quickfixj-dictgenerator")
+        self.assertEqual(result["impacted_modules"],
+                         ["quickfixj-dictgenerator", "quickfixj-distribution"])
+
+    def test_java_impact_shared_core_returns_full(self):
+        graph = ({"quickfixj-core": "quickfixj-core",
+                  "quickfixj-examples": "quickfixj-examples"},
+                 {"quickfixj-core": set(),
+                  "quickfixj-examples": {"quickfixj-core"}})
+        with patch.object(planner, "dependency_graph", return_value=graph):
+            result = planner.resolve(["quickfixj-core/src/main/java/quickfix/Session.java"])
+        self.assertEqual(result["mode"], "full")
+        self.assertIn("quickfixj-examples", result["impacted_modules"])
+
+    def test_graph_unavailable_fails_closed(self):
+        with patch.object(planner, "dependency_graph", side_effect=ValueError):
+            result = planner.resolve(["quickfixj-dictgenerator/src/main/java/Example.java"])
+        self.assertEqual(result["mode"], "full")
+
     def test_code_change_is_full(self):
         for path in ["quickfixj-core/src/main/java/quickfix/Session.java",
                      "pom.xml", ".github/workflows/maven.yml", "docs/ci/settings.json",
