@@ -73,8 +73,8 @@ class Diagnostics(unittest.TestCase):
 class WorkflowScheduling(unittest.TestCase):
     def test_unix_concurrency_does_not_reduce_native_matrix(self):
         workflow = (Path(__file__).resolve().parents[1] / "workflows/maven.yml").read_text(encoding="utf-8")
-        unix = workflow.split("  test-unix:\\n", 1)[1].split("  test-windows:\\n", 1)[0]
-        windows = workflow.split("  test-windows:\\n", 1)[1].split("  coverage:\\n", 1)[0]
+        unix = workflow.split("  test-unix:\n", 1)[1].split("  test-windows:\n", 1)[0]
+        windows = workflow.split("  test-windows:\n", 1)[1].split("  coverage:\n", 1)[0]
         self.assertIn("max-parallel: 12", unix)
         self.assertIn("os: [ubuntu-latest, macOS-15]", unix)
         self.assertIn("java: [8, 11, 21]", unix)
