@@ -8,6 +8,10 @@ on:
         type: choice
         options: [split, full]
         default: split
+      comparison_base:
+        description: Research-only base SHA for controlled impact verification
+        type: string
+        default: ''
   push:
     branches: [master, 2.3.x, research/selective-ci-20261207]
   pull_request:
@@ -47,12 +51,16 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.sha }}
           VALIDATION: ${{ inputs.validation }}
+          COMPARISON_BASE: ${{ inputs.comparison_base }}
+          REPOSITORY_REF: ${{ github.ref }}
         shell: bash
         run: |
           if [[ "$EVENT_NAME" == "pull_request" ]]; then
             BASE="$PR_BASE"
           elif [[ "$EVENT_NAME" == "push" ]]; then
             BASE="$BEFORE_SHA"
+          elif [[ "$EVENT_NAME" == "workflow_dispatch" && "$REPOSITORY_REF" == "refs/heads/research/selective-ci-v3-batch-20261207" && -n "$COMPARISON_BASE" ]]; then
+            BASE="$COMPARISON_BASE"
           else
             BASE="$(git merge-base origin/master HEAD)"
           fi
