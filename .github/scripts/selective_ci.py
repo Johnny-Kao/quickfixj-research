@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Conservative, deterministic Selective CI planner (shadow mode only)."""
+"""Conservative, deterministic Selective CI planner with fail-closed fallback."""
 import argparse
 import json
 from pathlib import Path
@@ -26,12 +26,16 @@ def resolve(paths, *, diff_ok=True):
     elif all(is_docs_only(p) for p in paths):
         return {"policy_version": POLICY_VERSION, "mode": "docs-only",
                 "reason_codes": ["DOCS_ALLOWLIST_ONLY"], "changed_files": paths,
-                "shadow": True, "execute_full_ci": True}
+                "execute_full_ci": False}
+    elif all(p.startswith("quickfixj-base/src/test/") for p in paths):
+        return {"policy_version": POLICY_VERSION, "mode": "base-tests",
+                "reason_codes": ["BASE_TEST_SOURCES_ONLY"], "changed_files": paths,
+                "execute_full_ci": False}
     else:
         reasons.append("NON_DOCS_OR_UNKNOWN_CHANGE")
     return {"policy_version": POLICY_VERSION, "mode": "full",
             "reason_codes": reasons, "changed_files": paths,
-            "shadow": True, "execute_full_ci": True}
+            "execute_full_ci": True}
 
 
 def changed_files(base, head):
