@@ -26,7 +26,6 @@ import org.junit.Before;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
-// Selective test mapping smoke (comment only).
 public class DayConverterTest {
     private Locale defaultLocale;
 
