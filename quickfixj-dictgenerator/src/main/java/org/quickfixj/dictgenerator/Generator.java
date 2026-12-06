@@ -34,6 +34,7 @@ import java.util.*;
  *
  * This generator only works with the FPL 2008/09 repository files (http://fixprotocol.org/repository-2008).
  */
+// Impact resolver smoke test (no behavioral change).
 public class Generator {
 
     private final Repository repository;
