@@ -70,6 +70,20 @@ class Diagnostics(unittest.TestCase):
             self.assertNotEqual(before, ci.class_manifest(root))
 
 
+class WorkflowScheduling(unittest.TestCase):
+    def test_unix_concurrency_does_not_reduce_native_matrix(self):
+        workflow = (Path(__file__).resolve().parents[1] / "workflows/maven.yml").read_text(encoding="utf-8")
+        unix = workflow.split("  test-unix:\\n", 1)[1].split("  test-windows:\\n", 1)[0]
+        windows = workflow.split("  test-windows:\\n", 1)[1].split("  coverage:\\n", 1)[0]
+        self.assertIn("max-parallel: 12", unix)
+        self.assertIn("os: [ubuntu-latest, macOS-15]", unix)
+        self.assertIn("java: [8, 11, 21]", unix)
+        self.assertIn('["standard","acceptance"]', unix)
+        self.assertIn("max-parallel: 3", windows)
+        self.assertIn("os: [windows-latest]", windows)
+        self.assertIn("java: [8, 11, 21]", windows)
+
+
 class Policy(unittest.TestCase):
     def test_native_full_fallback(self):
         self.assertEqual(ci.LANES["full"], [("reactor", ["install"])])
