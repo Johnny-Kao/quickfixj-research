@@ -130,6 +130,8 @@ jobs:
           distribution: corretto
           java-version: '21'
           cache: maven
+      - name: Generate Orchestra prerequisites
+        run: ./mvnw -B -V -Dmaven.javadoc.skip=true -PskipBundlePlugin,minimal-fix-latest -pl quickfixj-orchestration -am process-sources
       - name: Run selected tests
         run: ./mvnw -B -V -Dmaven.javadoc.skip=true -PskipBundlePlugin,minimal-fix-latest -pl quickfixj-base -am test
       - name: Require nonempty test results
