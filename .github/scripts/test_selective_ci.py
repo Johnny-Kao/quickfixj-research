@@ -15,8 +15,17 @@ class SelectionPolicy(unittest.TestCase):
     def test_docs_only_allowlist(self):
         plan = planner.resolve(["README.md", "docs/ci/design.md"])
         self.assertEqual(plan["mode"], "docs-only")
-        self.assertTrue(plan["execute_full_ci"])
-        self.assertTrue(plan["shadow"])
+        self.assertFalse(plan["execute_full_ci"])
+
+    def test_base_test_only_is_targeted(self):
+        plan = planner.resolve(["quickfixj-base/src/test/java/quickfix/DictionaryTest.java"])
+        self.assertEqual(plan["mode"], "base-tests")
+        self.assertFalse(plan["execute_full_ci"])
+
+    def test_base_tests_mixed_with_production_are_full(self):
+        plan = planner.resolve(["quickfixj-base/src/test/java/quickfix/DictionaryTest.java",
+                                "quickfixj-base/src/main/java/quickfix/Field.java"])
+        self.assertEqual(plan["mode"], "full")
 
     def test_code_change_is_full(self):
         for path in ["quickfixj-core/src/main/java/quickfix/Session.java",
