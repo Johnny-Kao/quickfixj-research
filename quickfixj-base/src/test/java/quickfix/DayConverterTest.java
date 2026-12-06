@@ -26,6 +26,7 @@ import org.junit.Before;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
+// Selective CI smoke: test-source-only change; no behavioral modifications.
 public class DayConverterTest {
     private Locale defaultLocale;
 
