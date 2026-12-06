@@ -9,8 +9,7 @@ import xml.etree.ElementTree as ET
 POLICY_VERSION = 2
 NS = {"m": "http://maven.apache.org/POM/4.0.0"}
 # Conservative V1: these modules are outside the core/message runtime.
-ISOLATED_MODULES = {"quickfixj-dictgenerator", "quickfixj-perf-test",
-                    "quickfixj-stress-test"}
+ISOLATED_MODULES = {"quickfixj-dictgenerator"}
 
 
 def is_docs_only(path):
