@@ -16,11 +16,12 @@ The resolver emits `changed_modules`, `impacted_modules`, `selected_module`, dec
 
 - [Docs-only active selection PASS](https://github.com/Johnny-Kao/quickfixj-research/actions/runs/47697830936): full Java matrix skipped and CI result succeeded.
 - [Production Java impact selection PASS](https://github.com/Johnny-Kao/quickfixj-research/actions/runs/47699948693): `quickfixj-dictgenerator/Generator.java` comment-only smoke change; reverse Maven dependency closure computed; single module compiled and packaged, full matrix skipped, required result succeeded. The smoke comment was subsequently reverted.
+- [Base-test-only selection PASS](https://github.com/Johnny-Kao/quickfixj-research/actions/runs/47700086521): exactly 170 Base tests passed, zero failed/errors/skipped; full 9-environment matrix was skipped. Temporary smoke comment was subsequently reverted.
 - Existing 9-environment full baseline: [Run 47645825741](https://github.com/Johnny-Kao/quickfixj-research/actions/runs/47645825741).
 
 ## Limits / Next gates
 
 - This V2 does **not** implement class-level call graphs or select individual Java tests based on production changes. Only one isolated production module is opted into impact-based reduction, and it does not currently contain Java unit tests. Its selected validation is compile/package, not a test suite.
-- The previous base-tests mode still requires a clean GitHub Actions PASS after Orchestra prerequisite corrections; do not assume it is verified.
+- The base-tests mode is verified on Ubuntu JDK21, but not on the complete OS/JDK matrix. The selected scope is explicitly narrower and should not be treated as full test equivalence.
 - To expand to modules with tests, map real test coverage/dependencies, compare against Full on multiple representative code changes, and preserve a hard fallback for shared modules.
 - Research branch only; `master` and upstream remain untouched. Do not promote before independent tests of each enabled mode and review of its safety boundary.
