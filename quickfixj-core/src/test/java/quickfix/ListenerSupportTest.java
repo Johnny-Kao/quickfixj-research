@@ -35,6 +35,13 @@ public class ListenerSupportTest {
     }
 
     @Test
+    public void testMulticasterToStringWithoutArguments() {
+        ListenerSupport support = new ListenerSupport(Observer.class);
+        String description = support.getMulticaster().toString();
+        assertTrue(description.startsWith("ListenerInvocationHandler@"));
+    }
+
+    @Test
     public void testMulticasting() throws Exception {
         ListenerSupport support = new ListenerSupport(Observer.class);
         ObserverForTest observer = new ObserverForTest();
