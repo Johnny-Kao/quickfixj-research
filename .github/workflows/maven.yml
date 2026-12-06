@@ -28,6 +28,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
+      module: ${{ steps.plan.outputs.module }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -58,6 +59,8 @@ jobs:
           MODE="$(python -c 'import json; print(json.load(open("selective-ci-plan.json"))["mode"])')"
           if [[ "$VALIDATION" == "full" ]]; then MODE=full; fi
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          MODULE="$(python -c 'import json; print(json.load(open("selective-ci-plan.json")).get("selected_module") or "")')"
+          echo "module=$MODULE" >> "$GITHUB_OUTPUT"
           echo "### Selective CI decision: $MODE" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
@@ -131,7 +134,7 @@ jobs:
           java-version: '21'
           cache: maven
       - name: Generate Orchestra prerequisites
-        run: ./mvnw -B -V -Dmaven.javadoc.skip=true -PskipBundlePlugin,minimal-fix-latest -pl quickfixj-orchestration -am process-sources
+        run: ./mvnw -B -V -Dmaven.javadoc.skip=true -PskipBundlePlugin,minimal-fix-latest -pl quickfixj-orchestration -am generate-resources
       - name: Run selected tests
         run: ./mvnw -B -V -Dmaven.javadoc.skip=true -PskipBundlePlugin,minimal-fix-latest -pl quickfixj-base -am test
       - name: Require nonempty test results
@@ -143,6 +146,35 @@ jobs:
           tests = sum(int(ET.parse(file).getroot().attrib['tests']) for file in files)
           assert tests > 0, 'No base tests executed'
           print('PASS: targeted base tests:', tests)
+          PY
+
+  impacted-module:
+    name: Impact-based module build
+    needs: [select, ci-contract]
+    if: needs.select.outputs.mode == 'module'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - name: Build selected Maven module and its prerequisites
+        env:
+          MODULE: ${{ needs.select.outputs.module }}
+        shell: bash
+        run: |
+          [[ "$MODULE" == quickfixj-dictgenerator ]] || exit 1
+          ./mvnw -B -V -Dmaven.javadoc.skip=true -PskipBundlePlugin,minimal-fix-latest -pl "$MODULE" -am package
+      - name: Require compiled Java classes
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          outputs = list(Path('quickfixj-dictgenerator/target/classes').rglob('*.class'))
+          assert outputs, 'No Java source classes compiled in selected module'
+          print('PASS: selected module classes:', len(outputs))
           PY
 
   coverage:
@@ -198,7 +230,7 @@ jobs:
 
   result:
     name: CI result
-    needs: [select, ci-contract, test-unix, test-windows, targeted-base, coverage]
+    needs: [select, ci-contract, test-unix, test-windows, targeted-base, impacted-module, coverage]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -210,6 +242,7 @@ jobs:
           UNIX: ${{ needs.test-unix.result }}
           WINDOWS: ${{ needs.test-windows.result }}
           TARGETED: ${{ needs.targeted-base.result }}
+          MODULE: ${{ needs.impacted-module.result }}
           COVERAGE: ${{ needs.coverage.result }}
         shell: bash
         run: |
@@ -220,6 +253,7 @@ jobs:
             echo "- Unix: $UNIX"
             echo "- Windows: $WINDOWS"
             echo "- Targeted: $TARGETED"
+            echo "- Impacted module: $MODULE"
             echo "- Coverage: $COVERAGE"
           } >> "$GITHUB_STEP_SUMMARY"
           [[ "$SELECT" == success && "$CONTRACT" == success ]] || exit 1
@@ -228,7 +262,10 @@ jobs:
               [[ "$UNIX" == skipped && "$WINDOWS" == skipped && "$TARGETED" == skipped && "$COVERAGE" == skipped ]]
               ;;
             base-tests)
-              [[ "$TARGETED" == success && "$UNIX" == skipped && "$WINDOWS" == skipped && "$COVERAGE" == skipped ]]
+              [[ "$TARGETED" == success && "$MODULE" == skipped && "$UNIX" == skipped && "$WINDOWS" == skipped && "$COVERAGE" == skipped ]]
+              ;;
+            module)
+              [[ "$MODULE" == success && "$TARGETED" == skipped && "$UNIX" == skipped && "$WINDOWS" == skipped && "$COVERAGE" == skipped ]]
               ;;
             full)
               [[ "$UNIX" == success && "$WINDOWS" == success && "$COVERAGE" == success ]]
