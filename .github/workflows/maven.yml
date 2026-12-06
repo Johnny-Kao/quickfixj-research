@@ -37,7 +37,9 @@ jobs:
     needs: ci-contract
     strategy:
       fail-fast: false
-      max-parallel: 4
+      # Six Linux and six macOS lanes; do not serialize them in three waves.
+      # Runner availability may still impose external queuing.
+      max-parallel: 12
       matrix:
         os: [ubuntu-latest, macOS-15]
         java: [8, 11, 21]
