@@ -56,6 +56,54 @@ class SelectionPolicy(unittest.TestCase):
             result = planner.resolve(["quickfixj-dictgenerator/src/main/java/Example.java"])
         self.assertEqual(result["mode"], "full")
 
+    def test_classification_tree_table(self):
+        cases = [
+            ("documentation", ["README.md", "docs/ci/guide.md"], "docs-only"),
+            ("base-tests", ["quickfixj-base/src/test/java/quickfix/DictionaryTest.java"], "base-tests"),
+            ("shared-session", ["quickfixj-core/src/main/java/quickfix/Session.java"], "full"),
+            ("shared-network", ["quickfixj-core/src/main/java/quickfix/mina/ProtocolFactory.java"], "full"),
+            ("shared-ssl", ["quickfixj-core/src/main/java/quickfix/mina/ssl/SSLSupport.java"], "full"),
+            ("message-generation", ["quickfixj-messages/pom.xml"], "full"),
+            ("root-build", ["pom.xml"], "full"),
+            ("github-actions", [".github/workflows/maven.yml"], "full"),
+            ("unknown-json", ["docs/ci/settings.json"], "full"),
+            ("mixed-doc-code", ["README.md", "quickfixj-core/src/main/java/quickfix/Session.java"], "full"),
+        ]
+        for name, paths, expected in cases:
+            with self.subTest(case=name):
+                self.assertEqual(planner.resolve(paths)["mode"], expected)
+
+    def test_reviewed_core_source_selects_nonempty_tests(self):
+        paths = {"quickfixj-core": "quickfixj-core",
+                 "quickfixj-examples": "quickfixj-examples"}
+        deps = {"quickfixj-core": set(),
+                "quickfixj-examples": {"quickfixj-core"}}
+        with patch.object(planner, "dependency_graph", return_value=(paths, deps)):
+            result = planner.resolve(["quickfixj-core/src/main/java/quickfix/ListenerSupport.java"])
+        self.assertEqual(result["mode"], "core-tests")
+        self.assertEqual(result["category"], "core-event-listeners")
+        self.assertEqual(result["selected_tests"],
+                         ["ListenerSupportTest", "SessionStateTest", "SessionTest"])
+        self.assertIn("quickfixj-examples", result["impacted_modules"])
+
+    def test_multiple_core_production_sources_are_full(self):
+        paths = {"quickfixj-core": "quickfixj-core"}
+        deps = {"quickfixj-core": set()}
+        with patch.object(planner, "dependency_graph", return_value=(paths, deps)):
+            result = planner.resolve([
+                "quickfixj-core/src/main/java/quickfix/ListenerSupport.java",
+                "quickfixj-core/src/main/java/quickfix/Session.java"])
+        self.assertEqual(result["mode"], "full")
+
+    def test_invalid_core_mapping_falls_back_full(self):
+        with patch.object(planner, "dependency_graph", return_value=(
+                {"quickfixj-core": "quickfixj-core"}, {"quickfixj-core": set()})):
+            with patch.object(planner, "mapped_core_tests", side_effect=ValueError):
+                result = planner.resolve(
+                    ["quickfixj-core/src/main/java/quickfix/ListenerSupport.java"])
+        self.assertEqual(result["mode"], "full")
+        self.assertEqual(result["reason_codes"], ["DEPENDENCY_GRAPH_UNAVAILABLE"])
+
     def test_code_change_is_full(self):
         for path in ["quickfixj-core/src/main/java/quickfix/Session.java",
                      "pom.xml", ".github/workflows/maven.yml", "docs/ci/settings.json",
