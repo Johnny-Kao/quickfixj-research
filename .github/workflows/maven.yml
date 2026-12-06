@@ -29,6 +29,7 @@ jobs:
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       module: ${{ steps.plan.outputs.module }}
+      tests: ${{ steps.plan.outputs.tests }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -61,6 +62,8 @@ jobs:
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
           MODULE="$(python -c 'import json; print(json.load(open("selective-ci-plan.json")).get("selected_module") or "")')"
           echo "module=$MODULE" >> "$GITHUB_OUTPUT"
+          TESTS="$(python -c 'import json; print(",".join(json.load(open("selective-ci-plan.json")).get("selected_tests", [])))')"
+          echo "tests=$TESTS" >> "$GITHUB_OUTPUT"
           echo "### Selective CI decision: $MODE" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
@@ -177,6 +180,53 @@ jobs:
           print('PASS: selected module classes:', len(outputs))
           PY
 
+  targeted-core:
+    name: Impact-selected Core Java tests
+    needs: [select, ci-contract]
+    if: needs.select.outputs.mode == 'core-tests'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - name: Compile and install reactor dependencies
+        run: ./mvnw -B -V -Dmaven.javadoc.skip=true -PskipBundlePlugin,minimal-fix-latest install -DskipTests -DskipAT=true
+      - name: Execute selected Core tests
+        env:
+          SELECTED_TESTS: ${{ needs.select.outputs.tests }}
+        shell: bash
+        run: |
+          [[ "$SELECTED_TESTS" == "ListenerSupportTest,SessionStateTest,SessionTest" ]] || exit 1
+          ./mvnw -B -V -Dmaven.javadoc.skip=true -PskipBundlePlugin,minimal-fix-latest -pl quickfixj-core "-Dtest=$SELECTED_TESTS" "-Dsurefire.failIfNoSpecifiedTests=true" jacoco:prepare-agent surefire:test jacoco:report
+      - name: Verify exact mapped test reports
+        env:
+          SELECTED_TESTS: ${{ needs.select.outputs.tests }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          requested = set(os.environ['SELECTED_TESTS'].split(','))
+          report_dir = Path('quickfixj-core/target/surefire-reports')
+          files = list(report_dir.glob('TEST-*.xml'))
+          seen, total, failed = set(), 0, 0
+          for file in files:
+              root = ET.parse(file).getroot()
+              name = root.attrib.get('name', '').rsplit('.', 1)[-1]
+              if name not in requested:
+                  continue
+              seen.add(name)
+              total += int(root.attrib.get('tests', 0))
+              failed += int(root.attrib.get('failures', 0)) + int(root.attrib.get('errors', 0))
+          assert requested == seen, f'Missing mapped reports: {requested - seen}'
+          assert total > 0 and failed == 0, f'Invalid test results: total={total} failed={failed}'
+          print(f'PASS: {total} mapped Core tests across {len(seen)} test classes')
+          PY
+
   coverage:
     name: Coverage
     needs: [select, test-unix, test-windows]
@@ -230,7 +280,7 @@ jobs:
 
   result:
     name: CI result
-    needs: [select, ci-contract, test-unix, test-windows, targeted-base, impacted-module, coverage]
+    needs: [select, ci-contract, test-unix, test-windows, targeted-base, impacted-module, targeted-core, coverage]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -243,6 +293,7 @@ jobs:
           WINDOWS: ${{ needs.test-windows.result }}
           TARGETED: ${{ needs.targeted-base.result }}
           MODULE: ${{ needs.impacted-module.result }}
+          CORE: ${{ needs.targeted-core.result }}
           COVERAGE: ${{ needs.coverage.result }}
         shell: bash
         run: |
@@ -254,21 +305,25 @@ jobs:
             echo "- Windows: $WINDOWS"
             echo "- Targeted: $TARGETED"
             echo "- Impacted module: $MODULE"
+            echo "- Selected Core tests: $CORE"
             echo "- Coverage: $COVERAGE"
           } >> "$GITHUB_STEP_SUMMARY"
           [[ "$SELECT" == success && "$CONTRACT" == success ]] || exit 1
           case "$MODE" in
             docs-only)
-              [[ "$UNIX" == skipped && "$WINDOWS" == skipped && "$TARGETED" == skipped && "$COVERAGE" == skipped ]]
+              [[ "$UNIX" == skipped && "$WINDOWS" == skipped && "$TARGETED" == skipped && "$CORE" == skipped && "$MODULE" == skipped && "$COVERAGE" == skipped ]]
               ;;
             base-tests)
-              [[ "$TARGETED" == success && "$MODULE" == skipped && "$UNIX" == skipped && "$WINDOWS" == skipped && "$COVERAGE" == skipped ]]
+              [[ "$TARGETED" == success && "$CORE" == skipped && "$MODULE" == skipped && "$UNIX" == skipped && "$WINDOWS" == skipped && "$COVERAGE" == skipped ]]
               ;;
             module)
-              [[ "$MODULE" == success && "$TARGETED" == skipped && "$UNIX" == skipped && "$WINDOWS" == skipped && "$COVERAGE" == skipped ]]
+              [[ "$MODULE" == success && "$CORE" == skipped && "$TARGETED" == skipped && "$UNIX" == skipped && "$WINDOWS" == skipped && "$COVERAGE" == skipped ]]
+              ;;
+            core-tests)
+              [[ "$CORE" == success && "$MODULE" == skipped && "$TARGETED" == skipped && "$UNIX" == skipped && "$WINDOWS" == skipped && "$COVERAGE" == skipped ]]
               ;;
             full)
-              [[ "$UNIX" == success && "$WINDOWS" == success && "$COVERAGE" == success ]]
+              [[ "$UNIX" == success && "$WINDOWS" == success && "$COVERAGE" == success && "$CORE" == skipped && "$MODULE" == skipped && "$TARGETED" == skipped ]]
               ;;
             *) exit 1 ;;
           esac
