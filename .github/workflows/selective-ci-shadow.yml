@@ -1,9 +1,6 @@
 name: Selective CI shadow policy
 
 on:
-  push:
-    branches:
-      - research/selective-ci-20261207
   workflow_dispatch:
 
 permissions:
