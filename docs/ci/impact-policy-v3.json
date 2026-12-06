@@ -1,0 +1,51 @@
+{
+  "policy_version": 3,
+  "classification_tree": [
+    {
+      "id": "docs",
+      "match": "allowlisted documentation",
+      "execute": "docs-only"
+    },
+    {
+      "id": "unit-test-only",
+      "match": "quickfixj-base/src/test/** only",
+      "execute": "base-tests"
+    },
+    {
+      "id": "core-mapped",
+      "match": "single explicitly reviewed Core production Java source",
+      "execute": "core-tests"
+    },
+    {
+      "id": "isolated-module",
+      "match": "single isolated production Maven module, no Core/Base reverse impact",
+      "execute": "module"
+    },
+    {
+      "id": "shared-core",
+      "match": "Session, networking, SSL, protocol, shared Core/Base or unknown Core source",
+      "execute": "full"
+    },
+    {
+      "id": "build-generation",
+      "match": "Maven, CI, code generation, configuration or any mixed changes",
+      "execute": "full"
+    },
+    {
+      "id": "unknown",
+      "match": "unrecognized, diff unavailable, ambiguous dependency graph",
+      "execute": "full"
+    }
+  ],
+  "core_test_mapping": {
+    "quickfixj-core/src/main/java/quickfix/ListenerSupport.java": {
+      "category": "core-event-listeners",
+      "tests": [
+        "ListenerSupportTest",
+        "SessionStateTest",
+        "SessionTest"
+      ],
+      "justification": "Listener multicasting exercised directly; include adjacent session-state and session tests. Experimental limited-scope mapping; not a proven sound complete dependency closure."
+    }
+  }
+}
