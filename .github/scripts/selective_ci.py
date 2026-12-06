@@ -2,11 +2,13 @@
 """Deterministic impact-based CI planner; unknown impact falls back to full."""
 import argparse
 import json
+import re
 from pathlib import Path
 import subprocess
 import xml.etree.ElementTree as ET
 
-POLICY_VERSION = 2
+POLICY_VERSION = 3
+POLICY_PATH = Path('docs/ci/impact-policy-v3.json')
 NS = {"m": "http://maven.apache.org/POM/4.0.0"}
 # Conservative V1: these modules are outside the core/message runtime.
 ISOLATED_MODULES = {"quickfixj-dictgenerator"}
@@ -64,19 +66,45 @@ def impacted_modules(changed, paths, deps):
         impacted = expanded
 
 
+def mapped_core_tests(paths, root):
+    """Only exact reviewed Java sources qualify; reject stale/invalid mappings."""
+    if len(paths) != 1:
+        return None
+    policy = json.loads((root / POLICY_PATH).read_text(encoding="utf-8"))
+    if policy.get("policy_version") != POLICY_VERSION:
+        raise ValueError("Policy version mismatch")
+    entry = policy.get("core_test_mapping", {}).get(paths[0])
+    if not entry:
+        return None
+    tests = entry.get("tests")
+    if not isinstance(tests, list) or not tests:
+        raise ValueError("Empty test mapping")
+    if len(set(tests)) != len(tests):
+        raise ValueError("Duplicate selected tests")
+    for test in tests:
+        if not isinstance(test, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*Test", test):
+            raise ValueError("Invalid Surefire test selector")
+        if not (root / "quickfixj-core/src/test/java/quickfix" / (test + ".java")).is_file():
+            raise ValueError("Mapped test source missing")
+    return entry["category"], sorted(tests)
+
+
 def resolve(paths, root=Path("."), *, diff_ok=True):
     paths = sorted(set(paths))
     mode = "full"
     reasons = ["NON_ISOLATED_OR_UNKNOWN_CHANGE"]
     origins, affected = set(), set()
+    category, selected_tests = "fallback", []
     if not diff_ok:
         reasons = ["DIFF_UNAVAILABLE"]
     elif not paths:
         reasons = ["EMPTY_DIFF"]
     elif all(is_docs_only(p) for p in paths):
         mode, reasons = "docs-only", ["DOCS_ALLOWLIST_ONLY"]
+        category = "docs"
     elif all(p.startswith("quickfixj-base/src/test/") for p in paths):
         mode, reasons = "base-tests", ["BASE_TEST_ONLY"]
+        category = "unit-test-only"
     elif all(p.endswith(".java") and "/src/main/java/" in p for p in paths):
         try:
             module_paths, deps = dependency_graph(root)
@@ -89,14 +117,25 @@ def resolve(paths, root=Path("."), *, diff_ok=True):
                 if (len(origins) == 1 and origins <= ISOLATED_MODULES
                         and not (affected & runtime_tests)):
                     mode = "module"
+                    category = "isolated-module"
                     reasons = ["ISOLATED_MODULE_IMPACT"]
-        except (OSError, ET.ParseError, ValueError):
+                elif origins == {"quickfixj-core"}:
+                    mapped = mapped_core_tests(paths, root)
+                    if mapped:
+                        category, selected_tests = mapped
+                        mode = "core-tests"
+                        reasons = ["REVIEWED_CORE_TEST_MAPPING"]
+                    else:
+                        category = "shared-core"
+        except (OSError, ET.ParseError, ValueError, json.JSONDecodeError):
             reasons = ["DEPENDENCY_GRAPH_UNAVAILABLE"]
     return {"policy_version": POLICY_VERSION, "mode": mode,
             "reason_codes": reasons, "changed_files": paths,
             "changed_modules": sorted(origins),
             "impacted_modules": sorted(affected),
             "selected_module": next(iter(origins)) if mode == "module" else None,
+            "category": category,
+            "selected_tests": selected_tests,
             "execute_full_ci": mode == "full"}
 
 
