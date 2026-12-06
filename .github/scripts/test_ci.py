@@ -75,10 +75,10 @@ class Policy(unittest.TestCase):
         self.assertEqual(ci.LANES["full"], [("reactor", ["install"])])
         self.assertEqual(ci.LANES["standard"], [("reactor", ["install", "-DskipAT=true"])])
 
-    def test_acceptance_reuses_single_build(self):
+    def test_acceptance_bootstraps_independent_runner(self):
         stages = ci.LANES["acceptance"]
         self.assertEqual(len(stages), 2)
-        self.assertEqual(stages[0], ("build", ["-pl", "quickfixj-core", "test-compile", "-DskipTests"]))
+        self.assertEqual(stages[0], ("build", ["install", "-DskipTests", "-DskipAT=true"]))
         self.assertIn("-Dtest=AcceptanceTestSuite", stages[1][1])
         self.assertIn("surefire:test", stages[1][1])
         self.assertNotIn("install", stages[1][1])
