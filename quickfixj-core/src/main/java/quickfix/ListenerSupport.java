@@ -25,7 +25,6 @@ import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-// V3 classification smoke: no behavioral change.
 public class ListenerSupport {
     private final List<Object> listeners = new CopyOnWriteArrayList<>();
     private final Object multicaster;
