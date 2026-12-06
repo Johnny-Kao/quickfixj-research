@@ -19,10 +19,10 @@ LANES = {
     "full": [("reactor", ["install"])],
     "standard": [("reactor", ["install", "-DskipAT=true"])],
     "acceptance": [
-        # Standard has already installed the complete candidate reactor. Recompile
-        # only Core tests here; rebuilding quickfixj-messages-all in a partial
-        # reactor breaks its generated FIXT 1.1 source dependency.
-        ("build", ["-pl", "quickfixj-core", "test-compile", "-DskipTests"]),
+        # Every lane runs on an independent runner. Build and install the full
+        # reactor before running Core acceptance tests so local SNAPSHOT module
+        # dependencies exist. A partial reactor breaks generated FIXT 1.1 sources.
+        ("build", ["install", "-DskipTests", "-DskipAT=true"]),
         ("acceptance", ["-pl", "quickfixj-core", "-Dtest=AcceptanceTestSuite",
                         "jacoco:prepare-agent", "surefire:test", "jacoco:report"]),
     ],
