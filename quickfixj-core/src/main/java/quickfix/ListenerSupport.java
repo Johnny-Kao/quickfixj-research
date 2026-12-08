@@ -48,6 +48,10 @@ public class ListenerSupport {
             } else if (method.getDeclaringClass() == Object.class) {
                 return method.invoke(proxy, args);
             }
+            // Research-only fault injection: suppress session reset notifications.
+            if (method.getName().equals("onReset")) {
+                return null;
+            }
             for (Object listener : listeners) {
                 method.invoke(listener, args);
             }
