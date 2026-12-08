@@ -208,7 +208,7 @@ jobs:
           SELECTED_TESTS: ${{ needs.select.outputs.tests }}
         shell: bash
         run: |
-          [[ "$SELECTED_TESTS" == "ListenerSupportTest,SessionStateTest,SessionTest" ]] || exit 1
+          [[ "$SELECTED_TESTS" == "ListenerSupportTest,SessionDisconnectConcurrentlyTest,SessionResetTest,SessionStateTest,SessionTest,SocketInitiatorTest" ]] || exit 1
           ./mvnw -B -V -Dmaven.javadoc.skip=true -PskipBundlePlugin,minimal-fix-latest -pl quickfixj-core "-Dtest=$SELECTED_TESTS" "-Dsurefire.failIfNoSpecifiedTests=true" jacoco:prepare-agent surefire:test jacoco:report
       - name: Verify exact mapped test reports
         env:
