@@ -42,10 +42,13 @@
       "category": "core-event-listeners",
       "tests": [
         "ListenerSupportTest",
+        "SessionDisconnectConcurrentlyTest",
+        "SessionResetTest",
         "SessionStateTest",
-        "SessionTest"
+        "SessionTest",
+        "SocketInitiatorTest"
       ],
-      "justification": "Listener multicasting exercised directly; include adjacent session-state and session tests. Experimental limited-scope mapping; not a proven sound complete dependency closure."
+      "justification": "Conservative research mapping: direct ListenerSupport test and SessionStateTest/SessionTest, plus state-listener integration consumers SessionResetTest, SessionDisconnectConcurrentlyTest, and SocketInitiatorTest. This direct-reference inventory does not prove transitive or cross-platform completeness."
     }
   }
 }
