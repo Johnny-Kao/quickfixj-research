@@ -46,6 +46,10 @@ public class ListenerSupport {
             } else if (method.getDeclaringClass() == Object.class) {
                 return method.invoke(proxy, args);
             }
+            // Research-only mutation: suppress onLogon listener callbacks.
+            if (method.getName().equals("onLogon")) {
+                return null;
+            }
             for (Object listener : listeners) {
                 method.invoke(listener, args);
             }
