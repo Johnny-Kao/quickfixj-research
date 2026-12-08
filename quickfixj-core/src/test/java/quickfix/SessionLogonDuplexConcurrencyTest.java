@@ -96,4 +96,30 @@ public class SessionLogonDuplexConcurrencyTest {
                     receiveExecutor.awaitTermination(3, TimeUnit.SECONDS));
         }
     }
+    @Test(timeout = 15000)
+    public void failedOutgoingLogonMustNotPublishSentState() throws Exception {
+        final SessionID id = new SessionID(FixVersions.BEGINSTRING_FIX44, "FAILED", "TARGET");
+        try (Session session = new SessionFactoryTestSupport.Builder()
+                .setSessionId(id)
+                .setApplication(new UnitTestApplication())
+                .setIsInitiator(true)
+                .build()) {
+            session.setResponder(new Responder() {
+                @Override
+                public boolean send(String raw) { return false; }
+
+                @Override
+                public void disconnect() { }
+
+                @Override
+                public String getRemoteAddress() { return "send-failed"; }
+            });
+            session.logon();
+            session.next();
+            assertFalse("a rejected send must not establish Logon", session.isLoggedOn());
+            assertTrue("failed send must leave Logon retry possible",
+                    session.getSessionState().isLogonSendNeeded());
+        }
+    }
+
 }
