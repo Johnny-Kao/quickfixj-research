@@ -46,6 +46,10 @@ public class ListenerSupport {
             } else if (method.getDeclaringClass() == Object.class) {
                 return method.invoke(proxy, args);
             }
+            // Research-only fault injection: suppress connect notifications.
+            if (method.getName().equals("onConnect")) {
+                return null;
+            }
             for (Object listener : listeners) {
                 method.invoke(listener, args);
             }
