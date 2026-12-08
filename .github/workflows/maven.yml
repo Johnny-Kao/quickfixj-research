@@ -52,7 +52,7 @@ jobs:
           $failed = 0
           for ($i = 1; $i -le 3; $i++) {
             Write-Host "=== ISOLATION_REPETITION $i ==="
-            & .\\mvnw.cmd -B -V '-Dmaven.javadoc.skip=true' '-PskipBundlePlugin,minimal-fix-latest' -pl quickfixj-core '-Dtest=SessionDisconnectConcurrentlyTest' '-Dsurefire.failIfNoSpecifiedTests=true' surefire:test
+            & .\\mvnw.cmd -B -V '-Dmaven.javadoc.skip=true' '-PskipBundlePlugin,minimal-fix-latest' -pl quickfixj-core '-Dtest=SessionLogonDuplexConcurrencyTest' '-Dsurefire.failIfNoSpecifiedTests=true' surefire:test
             $result = $LASTEXITCODE
             if ($result -ne 0) { $failed++ }
             "repeat=$i exit=$result" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
