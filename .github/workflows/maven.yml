@@ -6,7 +6,7 @@ on:
       validation:
         description: Test policy (full restores the original native reactor)
         type: choice
-        options: [split, full]
+        options: [split, full, probe]
         default: split
   push:
     branches: [master, 2.3.x]
@@ -22,6 +22,52 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  probe-windows-jdk8:
+    name: Windows JDK8 onLogon isolated A/B (3 repeats)
+    if: inputs.validation == 'probe'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure Windows pagefile
+        uses: al-cheb/configure-pagefile-action@v1.5
+        with:
+          minimum-size: 8GB
+          maximum-size: 16GB
+          disk-root: 'C:'
+      - name: Set up JDK8
+        uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '8'
+          cache: maven
+      - name: Prepare Maven reactor without tests
+        shell: pwsh
+        run: |
+          & .\\mvnw.cmd -B -V install '-Dmaven.javadoc.skip=true' '-PskipBundlePlugin,minimal-fix-latest' '-DskipTests' '-DskipAT=true'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run concurrent disconnect test three independent times
+        shell: pwsh
+        run: |
+          $failed = 0
+          for ($i = 1; $i -le 3; $i++) {
+            Write-Host "=== ISOLATION_REPETITION $i ==="
+            & .\\mvnw.cmd -B -V '-Dmaven.javadoc.skip=true' '-PskipBundlePlugin,minimal-fix-latest' -pl quickfixj-core '-Dtest=SessionDisconnectConcurrentlyTest' '-Dsurefire.failIfNoSpecifiedTests=true' surefire:test
+            $result = $LASTEXITCODE
+            if ($result -ne 0) { $failed++ }
+            "repeat=$i exit=$result" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          }
+          Write-Host "ISOLATION_RESULT failed=$failed total=3"
+          if ($failed -gt 0) { exit 1 }
+      - name: Retain test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: onlogon-win8-isolated-results
+          path: |
+            quickfixj-core/target/surefire-reports/
+          if-no-files-found: warn
+
   ci-contract:
     name: CI infrastructure tests
     runs-on: ubuntu-latest
@@ -34,6 +80,7 @@ jobs:
       - run: python .github/scripts/test_ci.py
 
   test-unix:
+    if: inputs.validation != 'probe'
     needs: ci-contract
     strategy:
       fail-fast: false
@@ -55,6 +102,7 @@ jobs:
       coverage: ${{ matrix.os == 'ubuntu-latest' && matrix.java == 21 }}
 
   test-windows:
+    if: inputs.validation != 'probe'
     needs: ci-contract
     strategy:
       fail-fast: false
@@ -127,7 +175,7 @@ jobs:
   result:
     name: CI result
     needs: [ci-contract, test-unix, test-windows, coverage]
-    if: always()
+    if: always() && inputs.validation != 'probe'
     runs-on: ubuntu-latest
     steps:
       - name: Report required checks
