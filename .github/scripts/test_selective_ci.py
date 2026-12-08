@@ -83,8 +83,23 @@ class SelectionPolicy(unittest.TestCase):
         self.assertEqual(result["mode"], "core-tests")
         self.assertEqual(result["category"], "core-event-listeners")
         self.assertEqual(result["selected_tests"],
-                         ["ListenerSupportTest", "SessionStateTest", "SessionTest"])
+                         ["ListenerSupportTest","SessionDisconnectConcurrentlyTest","SessionResetTest","SessionStateTest","SessionTest","SocketInitiatorTest"])
         self.assertIn("quickfixj-examples", result["impacted_modules"])
+
+    def test_reviewed_listener_mapping_includes_direct_test_consumers(self):
+        import json
+        root = Path(".")
+        policy = json.loads((root / planner.POLICY_PATH).read_text(encoding="utf-8"))
+        mapped = set(policy["core_test_mapping"][
+            "quickfixj-core/src/main/java/quickfix/ListenerSupport.java"]["tests"])
+        tests = root / "quickfixj-core/src/test/java/quickfix"
+        direct = set()
+        for file in tests.rglob("*Test.java"):
+            content = file.read_text(encoding="utf-8")
+            if "ListenerSupport" in content or "addStateListener(" in content:
+                direct.add(file.stem)
+        self.assertTrue(direct, "No listener consumers found")
+        self.assertFalse(direct - mapped, f"Listener test consumers omitted: {sorted(direct - mapped)}")
 
     def test_multiple_core_production_sources_are_full(self):
         paths = {"quickfixj-core": "quickfixj-core"}
