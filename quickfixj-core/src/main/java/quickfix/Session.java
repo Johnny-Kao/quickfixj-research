@@ -2116,16 +2116,22 @@ public class Session implements Closeable {
         }
 
         setLogonTags(logon);
-        final boolean result = sendRaw(logon, 0);
-        // Research-only timing probe: deliberately enlarge the vulnerable
-        // sendRaw -> setLogonSent race window. Never merge to production.
+        // Keep the initial outgoing Logon and the transition to logonSent
+        // atomic with respect to the incoming Logon response check.
+        state.lockSenderMsgSeqNum();
         try {
-            Thread.sleep(200);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            final boolean result = sendRaw(logon, 0);
+            // Research-only timing probe, not part of the production fix.
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            state.setLogonSent(result);
+            return result;
+        } finally {
+            state.unlockSenderMsgSeqNum();
         }
-        state.setLogonSent(result);
-        return result;
     }
 
     /**
@@ -2240,7 +2246,16 @@ public class Session implements Closeable {
             }
         }
 
-        if (state.isLogonSendNeeded() && !state.isResetReceived()) {
+        // The sending thread must publish logonSent before the receiver
+        // decides that a response arrived without an outgoing request.
+        boolean logonSendNeeded;
+        state.lockSenderMsgSeqNum();
+        try {
+            logonSendNeeded = state.isLogonSendNeeded();
+        } finally {
+            state.unlockSenderMsgSeqNum();
+        }
+        if (logonSendNeeded && !state.isResetReceived()) {
             disconnect("Received logon response before sending request", true);
             return;
         }
