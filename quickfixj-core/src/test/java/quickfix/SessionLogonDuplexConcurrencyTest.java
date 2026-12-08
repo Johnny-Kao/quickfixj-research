@@ -117,8 +117,10 @@ public class SessionLogonDuplexConcurrencyTest {
             session.logon();
             session.next();
             assertFalse("a rejected send must not establish Logon", session.isLoggedOn());
-            assertTrue("failed send must leave Logon retry possible",
-                    session.getSessionState().isLogonSendNeeded());
+            final java.lang.reflect.Field stateField = Session.class.getDeclaredField("state");
+            stateField.setAccessible(true);
+            final SessionState state = (SessionState) stateField.get(session);
+            assertTrue("failed send must leave Logon retry possible", state.isLogonSendNeeded());
         }
     }
 
