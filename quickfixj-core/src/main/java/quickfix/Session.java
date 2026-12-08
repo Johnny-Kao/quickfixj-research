@@ -2121,12 +2121,6 @@ public class Session implements Closeable {
         state.lockSenderMsgSeqNum();
         try {
             final boolean result = sendRaw(logon, 0);
-            // Research-only timing probe, not part of the production fix.
-            try {
-                Thread.sleep(200);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
             state.setLogonSent(result);
             return result;
         } finally {
