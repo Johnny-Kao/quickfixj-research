@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 // Research-only selective CI mapping validation (no behavior change).
+// Paired full-vs-selected recheck after workflow syntax correction.
 public class ListenerSupport {
     private final List<Object> listeners = new CopyOnWriteArrayList<>();
     private final Object multicaster;
