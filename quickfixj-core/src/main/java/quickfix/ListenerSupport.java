@@ -25,6 +25,7 @@ import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+// Research-only selective CI mapping validation (no behavior change).
 public class ListenerSupport {
     private final List<Object> listeners = new CopyOnWriteArrayList<>();
     private final Object multicaster;
