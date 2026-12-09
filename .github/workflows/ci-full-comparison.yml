@@ -1,0 +1,224 @@
+name: Full CI comparative regression batch (research only)
+on:
+  push:
+    branches: [research/full-ci-comparative-batch-20261209]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  screen:
+    name: ${{ matrix.shard }} / ${{ matrix.lane }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        include:
+          - shard: linux-1
+            os: ubuntu-latest
+            java: 21
+            lane: old-historical
+            cases: onConnect,onDisconnect,onReset,onLogon,remove_noop
+          - shard: linux-1
+            os: ubuntu-latest
+            java: 21
+            lane: old-shared
+            cases: onConnect,onDisconnect,onReset,onLogon,remove_noop
+          - shard: linux-1
+            os: ubuntu-latest
+            java: 21
+            lane: standard
+            cases: onConnect,onDisconnect,onReset,onLogon,remove_noop
+          - shard: linux-1
+            os: ubuntu-latest
+            java: 21
+            lane: acceptance
+            cases: onConnect,onDisconnect,onReset,onLogon,remove_noop
+          - shard: linux-2
+            os: ubuntu-latest
+            java: 21
+            lane: old-historical
+            cases: add_duplicate,first_only,boolean_format,decimal_format,char_array_separator
+          - shard: linux-2
+            os: ubuntu-latest
+            java: 21
+            lane: old-shared
+            cases: add_duplicate,first_only,boolean_format,decimal_format,char_array_separator
+          - shard: linux-2
+            os: ubuntu-latest
+            java: 21
+            lane: standard
+            cases: add_duplicate,first_only,boolean_format,decimal_format,char_array_separator
+          - shard: linux-2
+            os: ubuntu-latest
+            java: 21
+            lane: acceptance
+            cases: add_duplicate,first_only,boolean_format,decimal_format,char_array_separator
+          - shard: linux-3
+            os: ubuntu-latest
+            java: 21
+            lane: old-historical
+            cases: date_format,time_format,group_count,group_index,group_order
+          - shard: linux-3
+            os: ubuntu-latest
+            java: 21
+            lane: old-shared
+            cases: date_format,time_format,group_count,group_index,group_order
+          - shard: linux-3
+            os: ubuntu-latest
+            java: 21
+            lane: standard
+            cases: date_format,time_format,group_count,group_index,group_order
+          - shard: linux-3
+            os: ubuntu-latest
+            java: 21
+            lane: acceptance
+            cases: date_format,time_format,group_count,group_index,group_order
+          - shard: linux-4
+            os: ubuntu-latest
+            java: 21
+            lane: old-historical
+            cases: optional_string,message_xml_default,memory_range,memory_value,memory_creation_time
+          - shard: linux-4
+            os: ubuntu-latest
+            java: 21
+            lane: old-shared
+            cases: optional_string,message_xml_default,memory_range,memory_value,memory_creation_time
+          - shard: linux-4
+            os: ubuntu-latest
+            java: 21
+            lane: standard
+            cases: optional_string,message_xml_default,memory_range,memory_value,memory_creation_time
+          - shard: linux-4
+            os: ubuntu-latest
+            java: 21
+            lane: acceptance
+            cases: optional_string,message_xml_default,memory_range,memory_value,memory_creation_time
+          - shard: linux-5
+            os: ubuntu-latest
+            java: 21
+            lane: old-historical
+            cases: file_value,file_creation_time,schedule_start_minute,schedule_end_minute,schedule_start_boundary
+          - shard: linux-5
+            os: ubuntu-latest
+            java: 21
+            lane: old-shared
+            cases: file_value,file_creation_time,schedule_start_minute,schedule_end_minute,schedule_start_boundary
+          - shard: linux-5
+            os: ubuntu-latest
+            java: 21
+            lane: standard
+            cases: file_value,file_creation_time,schedule_start_minute,schedule_end_minute,schedule_start_boundary
+          - shard: linux-5
+            os: ubuntu-latest
+            java: 21
+            lane: acceptance
+            cases: file_value,file_creation_time,schedule_start_minute,schedule_end_minute,schedule_start_boundary
+          - shard: linux-6
+            os: ubuntu-latest
+            java: 21
+            lane: old-historical
+            cases: schedule_seconds,heartbeat_unit,encoder_string,encoder_object,queue_drain_count
+          - shard: linux-6
+            os: ubuntu-latest
+            java: 21
+            lane: old-shared
+            cases: schedule_seconds,heartbeat_unit,encoder_string,encoder_object,queue_drain_count
+          - shard: linux-6
+            os: ubuntu-latest
+            java: 21
+            lane: standard
+            cases: schedule_seconds,heartbeat_unit,encoder_string,encoder_object,queue_drain_count
+          - shard: linux-6
+            os: ubuntu-latest
+            java: 21
+            lane: acceptance
+            cases: schedule_seconds,heartbeat_unit,encoder_string,encoder_object,queue_drain_count
+          - shard: windows-1
+            os: windows-latest
+            java: 8
+            lane: old-historical
+            cases: onConnect,onLogon,file_value,queue_drain_count
+          - shard: windows-1
+            os: windows-latest
+            java: 8
+            lane: old-shared
+            cases: onConnect,onLogon,file_value,queue_drain_count
+          - shard: windows-1
+            os: windows-latest
+            java: 8
+            lane: standard
+            cases: onConnect,onLogon,file_value,queue_drain_count
+          - shard: windows-1
+            os: windows-latest
+            java: 8
+            lane: acceptance
+            cases: onConnect,onLogon,file_value,queue_drain_count
+          - shard: macos-1
+            os: macOS-15
+            java: 11
+            lane: old-historical
+            cases: onConnect,onLogon,time_format,schedule_start_boundary
+          - shard: macos-1
+            os: macOS-15
+            java: 11
+            lane: old-shared
+            cases: onConnect,onLogon,time_format,schedule_start_boundary
+          - shard: macos-1
+            os: macOS-15
+            java: 11
+            lane: standard
+            cases: onConnect,onLogon,time_format,schedule_start_boundary
+          - shard: macos-1
+            os: macOS-15
+            java: 11
+            lane: acceptance
+            cases: onConnect,onLogon,time_format,schedule_start_boundary
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: al-cheb/configure-pagefile-action@v1.5
+        if: runner.os == 'Windows'
+        with:
+          minimum-size: 8GB
+          maximum-size: 16GB
+          disk-root: 'C:'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: ${{ matrix.java }}
+          cache: maven
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify CI adapter contract
+        run: python .github/scripts/test_ci.py
+      - name: Execute clean independent cases
+        run: python .github/scripts/ci_full_comparison.py "${{ matrix.lane }}" "${{ matrix.cases }}" "${{ runner.temp }}/full-comparison-evidence" --environment "${{ matrix.os }}-${{ matrix.java }}" --shard "${{ matrix.shard }}"
+      - name: Upload case reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: full-comparison-${{ matrix.shard }}-${{ matrix.lane }}
+          path: ${{ runner.temp }}/full-comparison-evidence/
+          if-no-files-found: error
+  audit:
+    needs: screen
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: full-comparison-*
+          path: evidence
+      - name: Compare assertion evidence and retain all results
+        run: python .github/scripts/ci_full_comparison_audit.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: comparison-summary
+          path: comparison-summary.json
+          if-no-files-found: error
