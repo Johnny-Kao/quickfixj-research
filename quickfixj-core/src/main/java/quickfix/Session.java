@@ -2116,16 +2116,9 @@ public class Session implements Closeable {
         }
 
         setLogonTags(logon);
-        // Keep the initial outgoing Logon and the transition to logonSent
-        // atomic with respect to the incoming Logon response check.
-        state.lockSenderMsgSeqNum();
-        try {
-            final boolean result = sendRaw(logon, 0);
-            state.setLogonSent(result);
-            return result;
-        } finally {
-            state.unlockSenderMsgSeqNum();
-        }
+        final boolean result = sendRaw(logon, 0);
+        state.setLogonSent(result);
+        return result;
     }
 
     /**
@@ -2240,16 +2233,7 @@ public class Session implements Closeable {
             }
         }
 
-        // The sending thread must publish logonSent before the receiver
-        // decides that a response arrived without an outgoing request.
-        boolean logonSendNeeded;
-        state.lockSenderMsgSeqNum();
-        try {
-            logonSendNeeded = state.isLogonSendNeeded();
-        } finally {
-            state.unlockSenderMsgSeqNum();
-        }
-        if (logonSendNeeded && !state.isResetReceived()) {
+        if (state.isLogonSendNeeded() && !state.isResetReceived()) {
             disconnect("Received logon response before sending request", true);
             return;
         }
