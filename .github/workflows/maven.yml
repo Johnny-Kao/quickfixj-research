@@ -59,7 +59,7 @@ jobs:
             BASE="$PR_BASE"
           elif [[ "$EVENT_NAME" == "push" ]]; then
             BASE="$BEFORE_SHA"
-          elif [[ "$EVENT_NAME" == "workflow_dispatch" && -n "$COMPARISON_BASE" && ( "$REPOSITORY_REF" == "refs/heads/research/selective-ci-v3-batch-20261207" || "$REPOSITORY_REF" == "refs/heads/research/selective-ci-v3-mapping-validation-20261208" || "$REPOSITORY_REF" == "refs/heads/research/selective-ci-mutation-expanded-20261208" || "$REPOSITORY_REF" == "refs/heads/research/selective-from-optimized-pair-20261209" ) ]]; then
+          elif [[ "$EVENT_NAME" == "workflow_dispatch" && -n "$COMPARISON_BASE" && ( "$REPOSITORY_REF" == "refs/heads/research/selective-ci-v3-batch-20261207" || "$REPOSITORY_REF" == "refs/heads/research/selective-ci-v3-mapping-validation-20261208" || "$REPOSITORY_REF" == "refs/heads/research/selective-ci-mutation-expanded-20261208" || "$REPOSITORY_REF" == refs/heads/research/selective-from-optimized-pair-* ) ]]; then
             BASE="$COMPARISON_BASE"
           else
             BASE="$(git merge-base origin/master HEAD)"
