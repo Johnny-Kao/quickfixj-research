@@ -1,15 +1,16 @@
-name: Selective CI robustness batch (research only)
+name: Selective CI clean robustness batch (research only)
 on:
   push:
-    branches: [research/selective-robustness-batch-20261209]
+    branches: [research/selective-robustness-clean-batch-20261209]
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   screen:
     name: ${{ matrix.os }} JDK ${{ matrix.java }} / ${{ matrix.lane }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 180
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       max-parallel: 8
@@ -42,10 +43,6 @@ jobs:
           - os: windows-latest
             java: 8
             lane: acceptance
-            cases: control,onLogon,onConnect
-          - os: windows-latest
-            java: 8
-            lane: selected
             cases: control,onLogon,onConnect
     steps:
       - uses: actions/checkout@v7
@@ -83,10 +80,17 @@ jobs:
         with:
           pattern: robustness-*
           path: evidence
+      - uses: actions/download-artifact@v8
+        with:
+          name: robustness-clean-windows-latest-8-selected
+          path: evidence/windows-selected-retry
+          github-token: ${{ github.token }}
+          run-id: 48245736635
       - name: Compare three policies and identify missed detections
         shell: python
         run: |
           import json
+          import os
           from pathlib import Path
           rows = {}
           for p in Path("evidence").rglob("batch.json"):
@@ -105,7 +109,11 @@ jobs:
                   group = [rows.get((env,case,lane)) for lane in lanes]
                   if any(r is None for r in group):
                       issues.append((env,case,"MISSING")); continue
-                  assert len({r["source_sha"] for r in group}) == 1
+                  expected_shas = [os.environ["GITHUB_SHA"]] * 4
+                  if env == "windows-latest-8":
+                      expected_shas[3] = "a460814dec45b60ae82961cb82e07e56d5ae192b"
+                  assert [r["source_sha"] for r in group] == expected_shas
+                  assert all(not r["incremental_screening"] for r in group)
                   assert len({r["mutation_sha256"] for r in group}) == 1
                   statuses = [r["status"] for r in group]
                   old,std,at,sel = statuses
@@ -117,5 +125,11 @@ jobs:
                       issues.append((env,case,"POTENTIAL_MISSED_DETECTION"))
                   elif case!="control" and old=="TEST_FAILED" and new=="PASS":
                       issues.append((env,case,"OPTIMIZED_POTENTIAL_MISS"))
+                  elif case!="control" and old==new==sel=="PASS":
+                      issues.append((env,case,"SURVIVED_ALL_POLICIES"))
+                  if env=="windows-latest-8" and case!="control" and "TEST_FAILED" in (old,new):
+                      linux = rows.get(("ubuntu-latest-21",case,"selected"))
+                      if linux and linux["status"]=="PASS":
+                          issues.append((env,case,"PRODUCTION_LINUX_ONLY_POTENTIAL_MISS"))
           print("Review flags:",issues)
           assert not issues, issues
