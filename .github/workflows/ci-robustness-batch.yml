@@ -1,0 +1,121 @@
+name: Selective CI robustness batch (research only)
+on:
+  push:
+    branches: [research/selective-robustness-batch-20261209]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  screen:
+    name: ${{ matrix.os }} JDK ${{ matrix.java }} / ${{ matrix.lane }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        include:
+          - os: ubuntu-latest
+            java: 21
+            lane: old
+            cases: control,onConnect,onDisconnect,onReset,onLogon,remove_noop,add_duplicate,first_only
+          - os: ubuntu-latest
+            java: 21
+            lane: standard
+            cases: control,onConnect,onDisconnect,onReset,onLogon,remove_noop,add_duplicate,first_only
+          - os: ubuntu-latest
+            java: 21
+            lane: acceptance
+            cases: control,onConnect,onDisconnect,onReset,onLogon,remove_noop,add_duplicate,first_only
+          - os: ubuntu-latest
+            java: 21
+            lane: selected
+            cases: control,onConnect,onDisconnect,onReset,onLogon,remove_noop,add_duplicate,first_only
+          - os: windows-latest
+            java: 8
+            lane: old
+            cases: control,onLogon,onConnect
+          - os: windows-latest
+            java: 8
+            lane: standard
+            cases: control,onLogon,onConnect
+          - os: windows-latest
+            java: 8
+            lane: acceptance
+            cases: control,onLogon,onConnect
+          - os: windows-latest
+            java: 8
+            lane: selected
+            cases: control,onLogon,onConnect
+    steps:
+      - uses: actions/checkout@v7
+      - uses: al-cheb/configure-pagefile-action@v1.5
+        if: runner.os == 'Windows'
+        with:
+          minimum-size: 8GB
+          maximum-size: 16GB
+          disk-root: 'C:'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: ${{ matrix.java }}
+          cache: maven
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Run policy contract
+        run: python .github/scripts/test_selective_ci.py
+      - name: Screen independent mutations
+        run: python .github/scripts/ci_robustness_batch.py "${{ matrix.lane }}" "${{ matrix.cases }}" "${{ runner.temp }}/robustness-evidence" --environment "${{ matrix.os }}-${{ matrix.java }}"
+      - name: Upload evidence even if cases fail
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: robustness-${{ matrix.os }}-${{ matrix.java }}-${{ matrix.lane }}
+          path: ${{ runner.temp }}/robustness-evidence/
+          if-no-files-found: error
+  audit:
+    needs: screen
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: robustness-*
+          path: evidence
+      - name: Compare three policies and identify missed detections
+        shell: python
+        run: |
+          import json
+          from pathlib import Path
+          rows = {}
+          for p in Path("evidence").rglob("batch.json"):
+              for r in json.loads(p.read_text()):
+                  k = (r["environment"],r["case"],r["lane"])
+                  assert k not in rows, k
+                  rows[k] = r
+          expected = {
+              "ubuntu-latest-21": "control,onConnect,onDisconnect,onReset,onLogon,remove_noop,add_duplicate,first_only".split(","),
+              "windows-latest-8": "control,onLogon,onConnect".split(","),
+          }
+          lanes = ["old","standard","acceptance","selected"]
+          issues = []
+          for env,cases in expected.items():
+              for case in cases:
+                  group = [rows.get((env,case,lane)) for lane in lanes]
+                  if any(r is None for r in group):
+                      issues.append((env,case,"MISSING")); continue
+                  assert len({r["source_sha"] for r in group}) == 1
+                  assert len({r["mutation_sha256"] for r in group}) == 1
+                  statuses = [r["status"] for r in group]
+                  old,std,at,sel = statuses
+                  new = "TEST_FAILED" if "TEST_FAILED" in (std,at) else "PASS" if std==at=="PASS" else "INCONCLUSIVE"
+                  print(env,case,"old",old,"optimized",new,"selected",sel)
+                  if "INCONCLUSIVE" in statuses or (case=="control" and any(s!="PASS" for s in statuses)):
+                      issues.append((env,case,"CONTROL_OR_EVIDENCE"))
+                  elif case!="control" and sel=="PASS" and "TEST_FAILED" in (old,new):
+                      issues.append((env,case,"POTENTIAL_MISSED_DETECTION"))
+                  elif case!="control" and old=="TEST_FAILED" and new=="PASS":
+                      issues.append((env,case,"OPTIMIZED_POTENTIAL_MISS"))
+          print("Review flags:",issues)
+          assert not issues, issues
