@@ -101,6 +101,19 @@ class SelectionPolicy(unittest.TestCase):
         self.assertTrue(direct, "No listener consumers found")
         self.assertFalse(direct - mapped, f"Listener test consumers omitted: {sorted(direct - mapped)}")
 
+    def test_logon_pair_regression_inherited_and_session_change_fails_closed(self):
+        # A mutation or fix in Session.java must never take a partial lane.
+        tests = Path("quickfixj-core/src/test/java/quickfix/SessionLogonDuplexConcurrencyTest.java")
+        self.assertTrue(tests.is_file(), "Optimized Full Logon Pair Test not inherited")
+        self.assertIn("logonResponseRacesOutgoingSendCompletion",
+                      tests.read_text(encoding="utf-8"))
+        self.assertIn("failedOutgoingLogonMustNotPublishSentState",
+                      tests.read_text(encoding="utf-8"))
+        plan = planner.resolve(["quickfixj-core/src/main/java/quickfix/Session.java"])
+        self.assertEqual("full", plan["mode"])
+        self.assertTrue(plan["execute_full_ci"])
+        self.assertFalse(plan["selected_tests"])
+
     def test_multiple_core_production_sources_are_full(self):
         paths = {"quickfixj-core": "quickfixj-core"}
         deps = {"quickfixj-core": set()}
