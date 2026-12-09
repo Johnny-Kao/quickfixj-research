@@ -1,0 +1,212 @@
+[
+  {
+    "id": "onConnect",
+    "domain": "callbacks",
+    "path": "quickfixj-core/src/main/java/quickfix/ListenerSupport.java",
+    "before": "            for (Object listener : listeners) {",
+    "after": "            if (\"onConnect\".equals(method.getName())) return null;\n            for (Object listener : listeners) {"
+  },
+  {
+    "id": "onDisconnect",
+    "domain": "callbacks",
+    "path": "quickfixj-core/src/main/java/quickfix/ListenerSupport.java",
+    "before": "            for (Object listener : listeners) {",
+    "after": "            if (\"onDisconnect\".equals(method.getName())) return null;\n            for (Object listener : listeners) {"
+  },
+  {
+    "id": "onReset",
+    "domain": "callbacks",
+    "path": "quickfixj-core/src/main/java/quickfix/ListenerSupport.java",
+    "before": "            for (Object listener : listeners) {",
+    "after": "            if (\"onReset\".equals(method.getName())) return null;\n            for (Object listener : listeners) {"
+  },
+  {
+    "id": "onLogon",
+    "domain": "callbacks",
+    "path": "quickfixj-core/src/main/java/quickfix/ListenerSupport.java",
+    "before": "            for (Object listener : listeners) {",
+    "after": "            if (\"onLogon\".equals(method.getName())) return null;\n            for (Object listener : listeners) {"
+  },
+  {
+    "id": "remove_noop",
+    "domain": "callbacks",
+    "path": "quickfixj-core/src/main/java/quickfix/ListenerSupport.java",
+    "before": "        listeners.remove(listener);",
+    "after": "        // research mutation: listener removal omitted"
+  },
+  {
+    "id": "add_duplicate",
+    "domain": "callbacks",
+    "path": "quickfixj-core/src/main/java/quickfix/ListenerSupport.java",
+    "before": "        listeners.add(listener);",
+    "after": "        listeners.add(listener);\n        listeners.add(listener);"
+  },
+  {
+    "id": "first_only",
+    "domain": "callbacks",
+    "path": "quickfixj-core/src/main/java/quickfix/ListenerSupport.java",
+    "before": "                method.invoke(listener, args);",
+    "after": "                method.invoke(listener, args);\n                break;"
+  },
+  {
+    "id": "boolean_format",
+    "domain": "conversion",
+    "path": "quickfixj-base/src/main/java/quickfix/field/converter/BooleanConverter.java",
+    "before": "return b ? YES : NO;",
+    "after": "return b ? NO : YES;"
+  },
+  {
+    "id": "decimal_format",
+    "domain": "conversion",
+    "path": "quickfixj-base/src/main/java/quickfix/field/converter/DecimalConverter.java",
+    "before": "return d.toPlainString();",
+    "after": "return d.stripTrailingZeros().toPlainString();"
+  },
+  {
+    "id": "char_array_separator",
+    "domain": "conversion",
+    "path": "quickfixj-base/src/main/java/quickfix/field/converter/CharArrayConverter.java",
+    "before": "builder.append(' ').append(chars[i]);",
+    "after": "builder.append(',').append(chars[i]);"
+  },
+  {
+    "id": "date_format",
+    "domain": "conversion",
+    "path": "quickfixj-base/src/main/java/quickfix/field/converter/UtcDateOnlyConverter.java",
+    "before": "return d.format(FORMATTER_DATE);",
+    "after": "return d.plusDays(1).format(FORMATTER_DATE);"
+  },
+  {
+    "id": "time_format",
+    "domain": "conversion",
+    "path": "quickfixj-base/src/main/java/quickfix/field/converter/UtcTimeOnlyConverter.java",
+    "before": "return d.format(FORMATTER_SECONDS);",
+    "after": "return d.plusSeconds(1).format(FORMATTER_SECONDS);"
+  },
+  {
+    "id": "group_count",
+    "domain": "message-model",
+    "path": "quickfixj-base/src/main/java/quickfix/FieldMap.java",
+    "before": "return getGroups(tag).size();",
+    "after": "return getGroups(tag).size() + 1;"
+  },
+  {
+    "id": "group_index",
+    "domain": "message-model",
+    "path": "quickfixj-base/src/main/java/quickfix/FieldMap.java",
+    "before": "return groupList.get(num - 1);",
+    "after": "return groupList.get(num);"
+  },
+  {
+    "id": "group_order",
+    "domain": "message-model",
+    "path": "quickfixj-base/src/main/java/quickfix/FieldMap.java",
+    "before": "currentGroups.add(group);",
+    "after": "currentGroups.add(0, group);"
+  },
+  {
+    "id": "optional_string",
+    "domain": "message-model",
+    "path": "quickfixj-base/src/main/java/quickfix/FieldMap.java",
+    "before": "return Optional.of(f.getValue());",
+    "after": "return Optional.of(f.getValue() + \" \");"
+  },
+  {
+    "id": "message_xml_default",
+    "domain": "message-model",
+    "path": "quickfixj-base/src/main/java/quickfix/Message.java",
+    "before": "return toXML(false);",
+    "after": "return toXML(true);"
+  },
+  {
+    "id": "memory_range",
+    "domain": "store",
+    "path": "quickfixj-core/src/main/java/quickfix/MemoryStore.java",
+    "before": "i <= endSequence;",
+    "after": "i < endSequence;"
+  },
+  {
+    "id": "memory_value",
+    "domain": "store",
+    "path": "quickfixj-core/src/main/java/quickfix/MemoryStore.java",
+    "before": "messages.add(message);",
+    "after": "messages.add(message + \" \");"
+  },
+  {
+    "id": "memory_creation_time",
+    "domain": "store",
+    "path": "quickfixj-core/src/main/java/quickfix/MemoryStore.java",
+    "before": "return creationTimeCalendar.getTime();",
+    "after": "return new Date(creationTimeCalendar.getTimeInMillis() + 1000L);"
+  },
+  {
+    "id": "file_value",
+    "domain": "store",
+    "path": "quickfixj-core/src/main/java/quickfix/FileStore.java",
+    "before": "return new String(data, CharsetSupport.getCharset());",
+    "after": "return new String(data, CharsetSupport.getCharset()) + \" \";"
+  },
+  {
+    "id": "file_creation_time",
+    "domain": "store",
+    "path": "quickfixj-core/src/main/java/quickfix/FileStore.java",
+    "before": "return cache.getCreationTime();",
+    "after": "return new Date(cache.getCreationTime().getTime() + 1000L);"
+  },
+  {
+    "id": "schedule_start_minute",
+    "domain": "schedule",
+    "path": "quickfixj-core/src/main/java/quickfix/DefaultSessionSchedule.java",
+    "before": "intervalStart.set(Calendar.MINUTE, startTime.getMinute());",
+    "after": "intervalStart.set(Calendar.MINUTE, startTime.getMinute() + 1);"
+  },
+  {
+    "id": "schedule_end_minute",
+    "domain": "schedule",
+    "path": "quickfixj-core/src/main/java/quickfix/DefaultSessionSchedule.java",
+    "before": "intervalEnd.set(Calendar.MINUTE, endTime.getMinute());",
+    "after": "intervalEnd.set(Calendar.MINUTE, endTime.getMinute() + 1);"
+  },
+  {
+    "id": "schedule_start_boundary",
+    "domain": "schedule",
+    "path": "quickfixj-core/src/main/java/quickfix/DefaultSessionSchedule.java",
+    "before": "return t.compareTo(start) >= 0 && t.compareTo(end) <= 0;",
+    "after": "return t.compareTo(start) > 0 && t.compareTo(end) <= 0;"
+  },
+  {
+    "id": "schedule_seconds",
+    "domain": "schedule",
+    "path": "quickfixj-core/src/main/java/quickfix/DefaultSessionSchedule.java",
+    "before": "return (hour * 3600) + (minute * 60) + second;",
+    "after": "return (hour * 3600) + (minute * 60) + second + 1;"
+  },
+  {
+    "id": "heartbeat_unit",
+    "domain": "schedule",
+    "path": "quickfixj-core/src/main/java/quickfix/SessionState.java",
+    "before": "this.heartBeatMillis = TimeUnit.SECONDS.toMillis(heartBeatInterval);",
+    "after": "this.heartBeatMillis = TimeUnit.SECONDS.toMillis(heartBeatInterval) + 1000L;"
+  },
+  {
+    "id": "encoder_string",
+    "domain": "transport",
+    "path": "quickfixj-core/src/main/java/quickfix/mina/message/FIXMessageEncoder.java",
+    "before": "bytes = toBytes((String) message);",
+    "after": "bytes = toBytes((String) message + \" \");"
+  },
+  {
+    "id": "encoder_object",
+    "domain": "transport",
+    "path": "quickfixj-core/src/main/java/quickfix/mina/message/FIXMessageEncoder.java",
+    "before": "bytes = toBytes(message.toString());",
+    "after": "bytes = toBytes(message.toString() + \" \");"
+  },
+  {
+    "id": "queue_drain_count",
+    "domain": "transport",
+    "path": "quickfixj-core/src/main/java/quickfix/mina/QueueTrackers.java",
+    "before": "return queue.drainTo(collection);",
+    "after": "return queue.drainTo(collection) + 1;"
+  }
+]
