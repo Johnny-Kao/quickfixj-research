@@ -90,12 +90,13 @@ def main():
             if a.lane == "selected":
                 common = ["-B","-V","-Dmaven.javadoc.skip=true","-PskipBundlePlugin,minimal-fix-latest"]
                 tests = ",".join(plan["selected_tests"])
-                steps = [("build",common+["install","-DskipTests","-DskipAT=true"]),
+                steps = [("build",common+["clean","install","-DskipTests","-DskipAT=true"]),
                          ("selected",common+["-pl","quickfixj-core","-Dtest="+tests,
                           "-Dsurefire.failIfNoSpecifiedTests=true","jacoco:prepare-agent","surefire:test","jacoco:report"])]
             else:
                 native = "full" if a.lane == "old" else a.lane
-                steps = [(name,ci.COMMON+args) for name,args in ci.LANES[native]]
+                steps = [(name,ci.COMMON+(["clean"] if i == 0 else [])+args)
+                         for i,(name,args) in enumerate(ci.LANES[native])]
             records = run_steps(steps, folder)
             totals, failures = ci.report_results(ROOT)
             report_files = list(ci.reports(ROOT))
@@ -119,7 +120,7 @@ def main():
             result = {"case":case,"lane":a.lane,"environment":a.environment,"status":status,
                       "source_sha":source_sha,"mutation_sha256":hashlib.sha256(changed).hexdigest(),
                       "counts":totals,"failures":failures,"stages":records,"plan":plan,
-                      "control_forced_mapping":case=="control","incremental_screening":True}
+                      "control_forced_mapping":case=="control","incremental_screening":False}
             results.append(result)
             (folder/"result.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
             print(case,a.lane,status,totals,flush=True)

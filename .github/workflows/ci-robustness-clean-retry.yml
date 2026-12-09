@@ -1,0 +1,36 @@
+name: Selective CI clean retry (research only)
+on:
+  push:
+    branches: [research/selective-robustness-clean-retry-20261209]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-selected:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: al-cheb/configure-pagefile-action@v1.5
+        with:
+          minimum-size: 8GB
+          maximum-size: 16GB
+          disk-root: 'C:'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '8'
+          cache: maven
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Run policy contract
+        run: python .github/scripts/test_selective_ci.py
+      - name: Run clean independent cases
+        run: python .github/scripts/ci_robustness_batch.py selected control,onLogon,onConnect "${{ runner.temp }}/robustness-evidence" --environment windows-latest-8
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: robustness-clean-windows-latest-8-selected
+          path: ${{ runner.temp }}/robustness-evidence/
+          if-no-files-found: error
