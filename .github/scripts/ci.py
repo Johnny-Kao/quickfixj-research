@@ -31,6 +31,7 @@ COMMON = [
     "-B", "-V", "-Dmaven.javadoc.skip=true", "-PskipBundlePlugin,minimal-fix-latest",
     "-Djava.util.logging.config.file=" + (ROOT / CORE / "src/test/resources/logging.properties").as_posix(),
     "-Dhttp.keepAlive=false", "-Dmaven.wagon.http.pool=false",
+    "-Dsurefire.timeout=1800",
     "-Dmaven.wagon.httpconnectionManager.ttlSeconds=120",
 ]
 

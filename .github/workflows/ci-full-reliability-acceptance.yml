@@ -1,0 +1,193 @@
+name: Full CI reliability acceptance (research only)
+
+on:
+  push:
+    branches: [research/full-ci-reliability-upgrade-20261210]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Preserve production push runs; cancel superseded PR checks only.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci-contract:
+    name: CI infrastructure tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python .github/scripts/test_ci.py
+
+  test-unix:
+    needs: ci-contract
+    strategy:
+      fail-fast: false
+      # Six Linux and six macOS lanes; do not serialize them in three waves.
+      # Runner availability may still impose external queuing.
+      max-parallel: 12
+      matrix:
+        os: [ubuntu-latest, macOS-15]
+        java: [8, 11, 21]
+        lane: ${{ fromJSON(inputs.validation == 'full' && '["full"]' || '["standard","acceptance"]') }}
+    name: Java ${{ matrix.java }} / ${{ matrix.os }} / ${{ matrix.lane }}
+    uses: ./.github/workflows/maven-execute.yml
+    with:
+      os: ${{ matrix.os }}
+      java: ${{ matrix.java }}
+      lane: ${{ matrix.lane }}
+      timeout: 45
+      # Coverage collection anchor; keep this OS/JDK pair in the matrix.
+      coverage: ${{ matrix.os == 'ubuntu-latest' && matrix.java == 21 }}
+
+  test-windows:
+    needs: ci-contract
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        os: [windows-latest]
+        java: [8, 11, 21]
+        lane: ${{ fromJSON(inputs.validation == 'full' && '["full"]' || '["standard","acceptance"]') }}
+    name: Java ${{ matrix.java }} / ${{ matrix.os }} / ${{ matrix.lane }}
+    uses: ./.github/workflows/maven-execute.yml
+    with:
+      os: ${{ matrix.os }}
+      java: ${{ matrix.java }}
+      lane: ${{ matrix.lane }}
+      timeout: 45
+      # Coverage collection anchor; keep this OS/JDK pair in the matrix.
+      coverage: false
+
+  coverage:
+    name: Coverage
+    needs: [test-unix, test-windows]
+    if: needs.test-unix.result == 'success' && needs.test-windows.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          # Tool runtime for JaCoCo; independent of the collection matrix.
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      # Explicit destinations also work when only one artifact exists.
+      - uses: actions/download-artifact@v8
+        if: inputs.validation == 'full'
+        with:
+          name: coverage-input-full
+          path: coverage-inputs/coverage-input-full
+      - uses: actions/download-artifact@v8
+        if: inputs.validation != 'full'
+        with:
+          name: coverage-input-standard
+          path: coverage-inputs/coverage-input-standard
+      - uses: actions/download-artifact@v8
+        if: inputs.validation != 'full'
+        with:
+          name: coverage-input-acceptance
+          path: coverage-inputs/coverage-input-acceptance
+      - name: Assemble native coverage reports
+        env:
+          VALIDATION: ${{ inputs.validation || 'split' }}
+        run: python .github/scripts/ci.py coverage "$VALIDATION" coverage-inputs coverage-reports
+      - name: Retain coverage reports
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-reports
+          path: coverage-reports/
+          if-no-files-found: error
+      - name: Upload coverage reports to Codecov
+        if: github.repository == 'quickfix-j/quickfixj'
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          slug: quickfix-j/quickfixj
+          directory: coverage-reports
+
+  regressions:
+    name: Regression ${{ matrix.case }} / ${{ matrix.mode }}
+    needs: ci-contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      max-parallel: 7
+      matrix:
+        include:
+          - case: onLogon
+            mode: focused
+          - case: decimal_format
+            mode: focused
+          - case: queue_drain_count
+            mode: focused
+          - case: schedule_end_minute
+            mode: focused
+          - case: encoder_string
+            mode: focused
+          - case: schedule_end_minute
+            mode: native
+          - case: encoder_string
+            mode: native
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify regression detection
+        run: python .github/scripts/ci_reliability_verify.py "${{ matrix.case }}" "${{ matrix.mode }}" ci-regression-results
+      - name: Retain regression evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: regression-${{ matrix.case }}-${{ matrix.mode }}
+          path: |
+            ci-regression-results/
+            **/target/surefire-reports/
+          if-no-files-found: warn
+
+  result:
+    name: CI result
+    needs: [ci-contract, test-unix, test-windows, coverage, regressions]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report required checks
+        env:
+          CONTRACT: ${{ needs.ci-contract.result }}
+          TESTS: ${{ needs.test-unix.result == 'success' && needs.test-windows.result == 'success' && 'success' || 'failure' }}
+          COVERAGE: ${{ needs.coverage.result }}
+          REGRESSIONS: ${{ needs.regressions.result }}
+        run: |
+          {
+            echo "## Required CI checks"
+            echo "- CI infrastructure: $CONTRACT"
+            echo "- Native test matrix: $TESTS"
+            echo "- Coverage: $COVERAGE"
+            echo "- Regression evidence: $REGRESSIONS"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$CONTRACT" == success && "$TESTS" == success && "$COVERAGE" == success && "$REGRESSIONS" == success ]]; then
+            echo "PASS: all required checks succeeded" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::CI incomplete or failed: infrastructure=$CONTRACT tests=$TESTS coverage=$COVERAGE"
+            echo "FAIL: required checks did not all succeed" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi

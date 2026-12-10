@@ -19,6 +19,9 @@
 
 package quickfix;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Observable;
 import java.util.Observer;
 
@@ -48,5 +51,36 @@ public class ListenerSupportTest {
 
         // No change
         assertEquals("FOO", observer.arg);
+    }
+
+    @Test
+    public void testLogonNotificationIsDeliveredToRegisteredListeners() {
+        ListenerSupport support = new ListenerSupport(SessionStateListener.class);
+        SessionID sessionID = new SessionID("FIX.4.4", "SENDER", "TARGET");
+        List<SessionID> first = new ArrayList<>();
+        List<SessionID> second = new ArrayList<>();
+        SessionStateListener firstListener = new SessionStateListener() {
+            @Override
+            public void onLogon(SessionID id) {
+                first.add(id);
+            }
+        };
+        SessionStateListener secondListener = new SessionStateListener() {
+            @Override
+            public void onLogon(SessionID id) {
+                second.add(id);
+            }
+        };
+        support.addListener(firstListener);
+        support.addListener(secondListener);
+        SessionStateListener multicaster = (SessionStateListener) support.getMulticaster();
+        multicaster.onLogon(sessionID);
+        assertEquals(Collections.singletonList(sessionID), first);
+        assertEquals(Collections.singletonList(sessionID), second);
+
+        support.removeListener(firstListener);
+        multicaster.onLogon(sessionID);
+        assertEquals(1, first.size());
+        assertEquals(2, second.size());
     }
 }
