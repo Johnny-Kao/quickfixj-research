@@ -47,6 +47,7 @@ public class SerializationTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ObjectOutputStream outs = new ObjectOutputStream(out);
         outs.writeObject(message);
+        assertEquals("A", message.getHeader().getString(35));
     }
 
     @Test
