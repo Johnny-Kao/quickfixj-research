@@ -1,5 +1,26 @@
 QuickFIX/J
 ==========
+
+> **Research fork notice:** This is an independent QuickFIX/J research repository maintained by Johnny Kao, not the official [quickfix-j/quickfixj](https://github.com/quickfix-j/quickfixj) repository. The QuickFIX/J documentation below is inherited from upstream. Experimental CI changes described here are **not** changes to upstream QuickFIX/J.
+
+## CI performance research (December 2026)
+
+Measured GitHub Actions Full CI results (single successful runs; same Ubuntu/macOS/Windows × JDK 8/11/21 combinations). These results concern **this research repository**, not an upstream release:
+
+| Configuration | Workflow wall time | Sum of job durations (runner-min) | Result |
+| --- | ---: | ---: | --- |
+| [Original upstream-style workflow](https://github.com/Johnny-Kao/quickfixj-research/actions/runs/47642894647) | 60:01 | 266.05 | PASS (9 jobs) |
+| [Independent Standard / Acceptance jobs](https://github.com/Johnny-Kao/quickfixj-research/actions/runs/47645825741) | 47:31 | 273.07 | PASS (18 test jobs) |
+| [Increased Unix job concurrency](https://github.com/Johnny-Kao/quickfixj-research/actions/runs/47715391850) | **32:23** | **269.28** | **PASS (18 test jobs, coverage and final gate)** |
+
+**Observed change vs. original:** workflow wall time decreased **46.0%** (60:01 → 32:23), while the sum of job execution durations increased **1.2%** (266.05 → 269.28 runner-minutes). Compared with the previous optimized version, scheduling alone reduced wall time **31.8%** (47:31 → 32:23), with runner-minutes decreasing **1.4%**.
+
+**Why it improved:** Standard and Acceptance testing were split into independently scheduled jobs. A subsequent scheduling experiment raised the Unix matrix `max-parallel` setting from 4 to 12, reducing artificial delays for macOS jobs. These results demonstrate faster **workflow completion**, not a 46% improvement in Java execution speed or compute efficiency. Runner-minutes are not equivalent to billed cost because runner pricing differs by OS; one run per configuration is not enough to establish a stable statistical improvement.
+
+**Status:** The final concurrency change is documented on the [research branch](https://github.com/Johnny-Kao/quickfixj-research/tree/research/full-ci-critical-path-20261207) and is **not promoted to `master` or upstream**. All 18 test jobs and coverage passed in the measured run; a per-OS/JDK test-inventory parity audit remains a promotion gate. See the [scheduling experiment report](https://github.com/Johnny-Kao/quickfixj-research/blob/research/full-ci-critical-path-20261207/docs/ci/FULL_CI_SCHEDULING_EXPERIMENT_20261207.md).
+
+---
+
 [![Java CI](https://github.com/quickfix-j/quickfixj/actions/workflows/maven.yml/badge.svg)](https://github.com/quickfix-j/quickfixj/actions/workflows/maven.yml)
 [![CodeQL](https://github.com/quickfix-j/quickfixj/actions/workflows/codeql-analysis.yml/badge.svg)](https://github.com/quickfix-j/quickfixj/actions/workflows/codeql-analysis.yml)
 [![Sonatype Central](https://maven-badges.sml.io/sonatype-central/org.quickfixj/quickfixj-core/badge.svg)](https://maven-badges.sml.io/sonatype-central/org.quickfixj/quickfixj-core)
