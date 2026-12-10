@@ -1,0 +1,56 @@
+[
+  {
+    "id": "base-test-green",
+    "sha": "6b6a8fcf29c75fb058a788fffd76efe5d0a9dd9c",
+    "module": "quickfixj-base",
+    "cls": "quickfix.field.converter.DecimalConverterTest",
+    "method": "testUnpaddedConversionPreservesFractionalScale",
+    "red": false,
+    "acceptance": false
+  },
+  {
+    "id": "base-test-red",
+    "sha": "4462003c78dce4869eee7e780cf703294ab32121",
+    "module": "quickfixj-base",
+    "cls": "quickfix.field.converter.DecimalConverterTest",
+    "method": "testUnpaddedConversionPreservesFractionalScale",
+    "red": true,
+    "acceptance": false
+  },
+  {
+    "id": "message-test-green",
+    "sha": "000b5349fc15ff007114f653d402d5d7a09b6c60",
+    "module": "quickfixj-messages-all",
+    "cls": "quickfix.SerializationTest",
+    "method": "testSerializationWithDataDictionary",
+    "red": false,
+    "acceptance": false
+  },
+  {
+    "id": "message-test-red",
+    "sha": "f978aa2e3a1c82ec0a45245493d3fa55b4c4d200",
+    "module": "quickfixj-messages-all",
+    "cls": "quickfix.SerializationTest",
+    "method": "testSerializationWithDataDictionary",
+    "red": true,
+    "acceptance": false
+  },
+  {
+    "id": "core-source-green",
+    "sha": "084a227e87f0f552720317067d21661f326296c7",
+    "module": "quickfixj-core",
+    "cls": "quickfix.ListenerSupportTest",
+    "method": "testMulticasting",
+    "red": false,
+    "acceptance": true
+  },
+  {
+    "id": "core-source-red",
+    "sha": "2fbca4aa75880e4c44567de4ee8045f5cc9d279c",
+    "module": "quickfixj-core",
+    "cls": "quickfix.ListenerSupportTest",
+    "method": "testMulticasting",
+    "red": true,
+    "acceptance": true
+  }
+]
