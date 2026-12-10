@@ -22,7 +22,10 @@ import quickfix.field.Headline;
 import quickfix.field.MsgType;
 import quickfix.fix44.News;
 
+import java.util.concurrent.TimeUnit;
+
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
 /**
  * QFJ-790
@@ -53,34 +56,23 @@ public class LostLogoutThreadedTest {
     @Test
     public void lostLogoutMessageTest() throws Exception {
         final int port = AvailablePortFinder.getNextAvailable();
-        // create server (acceptor)
         server = new ServerApp(port);
-
-        // create client (initiator) and start the FIX session (log on)
-        client = new ClientApp(port);
-
-        // wait until until client is logged on
-        client.waitUntilLoggedOn();
-
-        // send application message from client to server
-        client.sendMessage();
-        // and wait some time to make sure the logout is sent
-        // separately from the application message
-        Thread.sleep(500);
-
-        // send logout request from client to server and close the socket
-        client.sendLogoutAndDisconnect();
-
-        // give the server plenty of time to process the logout request
-        Thread.sleep(3000);
-
-        // verify if the server received the logout message via the fromAdmin() call-back
-        System.out.println("EXPECTED LOGOUT MESSAGE FROM CLIENT: " + logoutMessage);
         try {
+            client = new ClientApp(port);
+            client.waitUntilLoggedOn();
+            client.sendMessage();
+            Thread.sleep(500);
+            client.sendLogoutAndDisconnect();
+            Thread.sleep(3000);
             assertNotNull("Logout message from client lost", logoutMessage);
         } finally {
-            client.shutdown();
-            server.shutdown();
+            try {
+                if (client != null) {
+                    client.shutdown();
+                }
+            } finally {
+                server.shutdown();
+            }
         }
     }
 
@@ -214,8 +206,11 @@ public class LostLogoutThreadedTest {
          */
         void waitUntilLoggedOn() throws Exception {
             System.out.println("Client: waiting for logon response...");
-            while (!session.isLoggedOn())
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (!session.isLoggedOn() && System.nanoTime() - deadline < 0) {
                 Thread.sleep(10);
+            }
+            assertTrue("Client did not log on within 20 seconds", session.isLoggedOn());
             System.out.println("Client: logon response received.");
         }
 
