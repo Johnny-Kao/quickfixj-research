@@ -58,6 +58,7 @@ public class ListenerSupport {
     }
 
     public void removeListener(Object listener) {
-        listeners.remove(listener);
+        // Synthetic negative control: registered listener is not removed.
+        return;
     }
 }
