@@ -13,5 +13,6 @@ public class DecimalConverterTest {
         String converted = DecimalConverter.convert(value);
         assertEquals("123.4500", converted);
         assertEquals(value, DecimalConverter.convert(converted));
+        assertEquals("0.001", DecimalConverter.convert(new BigDecimal("0.00100")));
     }
 }
