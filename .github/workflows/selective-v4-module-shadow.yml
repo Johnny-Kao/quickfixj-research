@@ -1,0 +1,30 @@
+name: Selective V4 module policy shadow
+on:
+  push:
+    branches: [research/selective-module-policy-v4-20261210]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Test and inventory reactor policy
+        run: python .github/scripts/test_selective_module_policy.py
+      - name: Inspect real Git diff against pinned baseline
+        run: python .github/scripts/selective_module_policy.py --head "$GITHUB_SHA" --output selective-v4-plan.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: selective-v4-shadow-evidence
+          path: |
+            selective-v4-evidence.json
+            selective-v4-plan.json
+          if-no-files-found: error
