@@ -58,6 +58,6 @@ public class ListenerSupport {
     }
 
     public void removeListener(Object listener) {
-        listeners.remove(listener);
+        this.listeners.remove(listener);
     }
 }
