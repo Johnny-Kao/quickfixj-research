@@ -1,0 +1,86 @@
+name: Full CI comparison final missing cases (research only)
+on:
+  push:
+    branches: [research/full-ci-comparative-final-20261210]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  screen:
+    name: ${{ matrix.case }} / ${{ matrix.lane }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - shard: linux-5
+            lane: old-historical
+            case: schedule_start_boundary
+          - shard: linux-6
+            lane: old-historical
+            case: encoder_object
+          - shard: linux-5
+            lane: old-shared
+            case: schedule_start_boundary
+          - shard: linux-6
+            lane: old-shared
+            case: encoder_object
+          - shard: linux-5
+            lane: standard
+            case: schedule_start_boundary
+          - shard: linux-6
+            lane: standard
+            case: encoder_object
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 8ac36b3d4e17fe2e54cb6572d486db2aea260976
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Execute single missing case
+        run: python .github/scripts/ci_full_comparison.py "${{ matrix.lane }}" "${{ matrix.case }}" "${{ runner.temp }}/full-comparison-evidence" --environment ubuntu-latest-21 --shard "${{ matrix.shard }}"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: final-${{ matrix.shard }}-${{ matrix.lane }}-${{ matrix.case }}
+          path: ${{ runner.temp }}/full-comparison-evidence/
+          if-no-files-found: error
+  audit:
+    needs: screen
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: full-comparison-*
+          path: previous
+          run-id: 48302947938
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: recovery-*
+          path: recovery
+          run-id: 48397383604
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: final-*
+          path: recovery/final
+      - name: Merge all original, recovered and timeout evidence
+        run: python .github/scripts/ci_full_comparison_final.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: final-comparison-summary
+          path: recovery-summary.json
+          if-no-files-found: error
