@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - run: python .github/scripts/test_ci.py
@@ -87,7 +87,7 @@ jobs:
           # Tool runtime for JaCoCo; independent of the collection matrix.
           java-version: '21'
           cache: maven
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       # Explicit destinations also work when only one artifact exists.
