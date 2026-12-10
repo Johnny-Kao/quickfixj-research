@@ -485,11 +485,10 @@ public class SocketInitiatorTest {
                 }
                 
                 clientApplication.setUpLogoutExpectation();
+                initiator.stop();
+                assertLoggedOut(clientApplication, clientSession);
             } finally {
                 initiator.stop(true);
-                if (clientSession != null) {
-                    assertLoggedOut(clientApplication, clientSession);
-                }
             }
         } finally {
             serverThread.interrupt();
