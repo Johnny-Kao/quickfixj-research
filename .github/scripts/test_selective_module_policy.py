@@ -39,7 +39,8 @@ CASES = {
 class Contract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.inventory, cls.owner = v4.read_inventory(v4.ROOT)
+        cls.inventory, owner = v4.read_inventory(v4.ROOT)
+        cls.owner = staticmethod(owner)
         cls.graph = cls.inventory["modules"]
 
     def plan(self, paths, **kwargs):
