@@ -1,0 +1,149 @@
+name: Selective V4 forked A-B pilot
+on:
+  push:
+    branches: [research/selective-v4-ab-batch-20261210]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    name: ${{ matrix.case }} / ${{ matrix.policy }} / ${{ matrix.lane }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        include:
+          - case: base-test-green
+            sha: "6b6a8fcf29c75fb058a788fffd76efe5d0a9dd9c"
+            policy: full
+            lane: standard
+          - case: base-test-green
+            sha: "6b6a8fcf29c75fb058a788fffd76efe5d0a9dd9c"
+            policy: full
+            lane: acceptance
+          - case: base-test-green
+            sha: "6b6a8fcf29c75fb058a788fffd76efe5d0a9dd9c"
+            policy: selective
+            lane: standard
+          - case: base-test-red
+            sha: "4462003c78dce4869eee7e780cf703294ab32121"
+            policy: full
+            lane: standard
+          - case: base-test-red
+            sha: "4462003c78dce4869eee7e780cf703294ab32121"
+            policy: full
+            lane: acceptance
+          - case: base-test-red
+            sha: "4462003c78dce4869eee7e780cf703294ab32121"
+            policy: selective
+            lane: standard
+          - case: message-test-green
+            sha: "000b5349fc15ff007114f653d402d5d7a09b6c60"
+            policy: full
+            lane: standard
+          - case: message-test-green
+            sha: "000b5349fc15ff007114f653d402d5d7a09b6c60"
+            policy: full
+            lane: acceptance
+          - case: message-test-green
+            sha: "000b5349fc15ff007114f653d402d5d7a09b6c60"
+            policy: selective
+            lane: standard
+          - case: message-test-red
+            sha: "f978aa2e3a1c82ec0a45245493d3fa55b4c4d200"
+            policy: full
+            lane: standard
+          - case: message-test-red
+            sha: "f978aa2e3a1c82ec0a45245493d3fa55b4c4d200"
+            policy: full
+            lane: acceptance
+          - case: message-test-red
+            sha: "f978aa2e3a1c82ec0a45245493d3fa55b4c4d200"
+            policy: selective
+            lane: standard
+          - case: core-source-green
+            sha: "084a227e87f0f552720317067d21661f326296c7"
+            policy: full
+            lane: standard
+          - case: core-source-green
+            sha: "084a227e87f0f552720317067d21661f326296c7"
+            policy: full
+            lane: acceptance
+          - case: core-source-green
+            sha: "084a227e87f0f552720317067d21661f326296c7"
+            policy: selective
+            lane: standard
+          - case: core-source-green
+            sha: "084a227e87f0f552720317067d21661f326296c7"
+            policy: selective
+            lane: acceptance
+          - case: core-source-red
+            sha: "2fbca4aa75880e4c44567de4ee8045f5cc9d279c"
+            policy: full
+            lane: standard
+          - case: core-source-red
+            sha: "2fbca4aa75880e4c44567de4ee8045f5cc9d279c"
+            policy: full
+            lane: acceptance
+          - case: core-source-red
+            sha: "2fbca4aa75880e4c44567de4ee8045f5cc9d279c"
+            policy: selective
+            lane: standard
+          - case: core-source-red
+            sha: "2fbca4aa75880e4c44567de4ee8045f5cc9d279c"
+            policy: selective
+            lane: acceptance
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: policy
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.sha }}
+          fetch-depth: 0
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: 'source/**/pom.xml'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Execute benchmark lane
+        run: python policy/.github/scripts/selective_v4_ab.py --case "${{ matrix.case }}" --policy "${{ matrix.policy }}" --lane "${{ matrix.lane }}" --source source --output evidence
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ab-${{ matrix.case }}-${{ matrix.policy }}-${{ matrix.lane }}
+          path: evidence/
+          if-no-files-found: error
+  audit:
+    if: always()
+    needs: benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ab-*
+          path: audit-evidence
+      - name: Compare actual reports and expected outcomes
+        run: python .github/scripts/selective_v4_ab.py --audit --output audit-evidence
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: selective-v4-ab-audit
+          path: audit-evidence/audit.json
+          if-no-files-found: error
