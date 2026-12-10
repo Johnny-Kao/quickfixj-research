@@ -120,11 +120,12 @@ public class SocketInitiatorTest {
                 }
                 assertLoggedOn(clientApplication, clientSession);
             } finally {
-                initiator.stop();
+                initiator.stop(true);
             }
         } finally {
             serverThread.interrupt();
-            serverThread.join();
+            serverThread.join(10000);
+            assertFalse("Server thread did not terminate", serverThread.isAlive());
         }
         assertTrue("Initiator write count = 0, filter problem?",
                 initiatorWriteCounter.getCount() > 0);
@@ -485,14 +486,15 @@ public class SocketInitiatorTest {
                 
                 clientApplication.setUpLogoutExpectation();
             } finally {
-                initiator.stop();
+                initiator.stop(true);
                 if (clientSession != null) {
                     assertLoggedOut(clientApplication, clientSession);
                 }
             }
         } finally {
             serverThread.interrupt();
-            serverThread.join();
+            serverThread.join(10000);
+            assertFalse("Server thread did not terminate", serverThread.isAlive());
         }
         assertEquals("Client application should receive logout", 2, clientApplication.logoutCounter);
         assertTrue("After stop() the Session count should not be higher than before the test", Session.numSessions() <= SESSION_COUNT );
@@ -521,11 +523,12 @@ public class SocketInitiatorTest {
                 initiator.stop();
                 assertLoggedOut(clientApplication, clientSession);
             } finally {
-                initiator.stop();
+                initiator.stop(true);
             }
         } finally {
             serverThread.interrupt();
-            serverThread.join();
+            serverThread.join(10000);
+            assertFalse("Server thread did not terminate", serverThread.isAlive());
         }
     }
 
