@@ -1,0 +1,153 @@
+name: Selective V4 lifecycle and cross-platform pilot
+on:
+  push:
+    branches: [research/selective-v4-lifecycle-cross-platform-20261212]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      unix: ${{ steps.matrix.outputs.unix }}
+      windows: ${{ steps.matrix.outputs.windows }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: policy
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: fdc949549b8f08483a3eb3b83155fab99f76dd57
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Preflight overlay and prepare pinned matrix
+        id: matrix
+        shell: bash
+        run: |
+          PYTHONPATH=policy/.github/scripts python - <<'PY'
+          import json, os
+          from pathlib import Path
+          import selective_v4_lifecycle as lc
+          import selective_module_policy as v4
+          root = Path('source').resolve()
+          inventory, owner = v4.read_inventory(root)
+          assert len(inventory['modules']) == 25
+          for name in ('quickfixj-base','quickfixj-core','quickfixj-messages-all'):
+              path = root / inventory['modules'][name]['path'] / 'pom.xml'
+              raw, modified = lc.overlay(path)
+              assert raw == path.read_bytes() and raw != modified
+              print('Overlay preflight:', name)
+          groups = {'unix': [], 'windows': []}
+          for case, os_name, jdk, policy, lane in lc.jobs():
+              group = 'windows' if os_name.startswith('windows') else 'unix'
+              groups[group].append(dict(case=case, os=os_name, jdk=jdk,
+                                        policy=policy, lane=lane, sha=lc.CASES[case]['sha']))
+          assert len(groups['unix']) == 42 and len(groups['windows']) == 18
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
+              for group, rows in groups.items():
+                  f.write(group + '=' + json.dumps({'include': rows}) + '\n')
+          PY
+  unix:
+    needs: prepare
+    name: ${{ matrix.case }} / ${{ matrix.os }} / JDK ${{ matrix.jdk }} / ${{ matrix.policy }} / ${{ matrix.lane }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix: ${{ fromJSON(needs.prepare.outputs.unix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: policy
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.sha }}
+          fetch-depth: 0
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: ${{ matrix.jdk }}
+          cache: maven
+          cache-dependency-path: 'source/**/pom.xml'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Execute native lifecycle comparison
+        run: python policy/.github/scripts/selective_v4_lifecycle.py --case "${{ matrix.case }}" --os "${{ matrix.os }}" --jdk "${{ matrix.jdk }}" --policy "${{ matrix.policy }}" --lane "${{ matrix.lane }}" --source source --output evidence
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: lc-${{ matrix.case }}-${{ matrix.os }}-${{ matrix.jdk }}-${{ matrix.policy }}-${{ matrix.lane }}
+          path: evidence/
+          if-no-files-found: error
+  windows:
+    needs: prepare
+    name: ${{ matrix.case }} / ${{ matrix.os }} / JDK ${{ matrix.jdk }} / ${{ matrix.policy }} / ${{ matrix.lane }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.prepare.outputs.windows) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: policy
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.sha }}
+          fetch-depth: 0
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: ${{ matrix.jdk }}
+          cache: maven
+          cache-dependency-path: 'source/**/pom.xml'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Execute native lifecycle comparison
+        run: python policy/.github/scripts/selective_v4_lifecycle.py --case "${{ matrix.case }}" --os "${{ matrix.os }}" --jdk "${{ matrix.jdk }}" --policy "${{ matrix.policy }}" --lane "${{ matrix.lane }}" --source source --output evidence
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: lc-${{ matrix.case }}-${{ matrix.os }}-${{ matrix.jdk }}-${{ matrix.policy }}-${{ matrix.lane }}
+          path: evidence/
+          if-no-files-found: error
+  audit:
+    if: always()
+    needs: [prepare, unix, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: lc-*
+          path: audit-evidence
+      - name: Audit matched outcomes, inventory and timing
+        run: python .github/scripts/selective_v4_lifecycle.py --audit --output audit-evidence
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: selective-v4-lifecycle-audit
+          path: audit-evidence/audit.json
+          if-no-files-found: error
