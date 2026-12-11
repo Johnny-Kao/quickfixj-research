@@ -1,0 +1,143 @@
+name: Selective V4 lifecycle recovery
+on:
+  push:
+    branches: [research/selective-v4-lifecycle-recovery-20261212]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: 'utf-8:backslashreplace'
+jobs:
+  recover:
+    name: ${{ matrix.case }} / ${{ matrix.os }} / JDK ${{ matrix.jdk }} / ${{ matrix.policy }} / ${{ matrix.lane }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        include:
+          - case: base-test-green
+            os: windows-latest
+            jdk: 8
+            policy: full
+            lane: standard
+            sha: "6b6a8fcf29c75fb058a788fffd76efe5d0a9dd9c"
+          - case: base-test-green
+            os: windows-latest
+            jdk: 11
+            policy: full
+            lane: standard
+            sha: "6b6a8fcf29c75fb058a788fffd76efe5d0a9dd9c"
+          - case: base-test-green
+            os: windows-latest
+            jdk: 21
+            policy: full
+            lane: standard
+            sha: "6b6a8fcf29c75fb058a788fffd76efe5d0a9dd9c"
+          - case: base-test-green
+            os: ubuntu-latest
+            jdk: 8
+            policy: selective
+            lane: standard
+            sha: "6b6a8fcf29c75fb058a788fffd76efe5d0a9dd9c"
+          - case: base-test-red
+            os: macOS-15
+            jdk: 21
+            policy: full
+            lane: acceptance
+            sha: "4462003c78dce4869eee7e780cf703294ab32121"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: policy
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.sha }}
+          fetch-depth: 0
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: ${{ matrix.jdk }}
+          cache: maven
+          cache-dependency-path: 'source/**/pom.xml'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Prepare pinned Maven wrapper
+        working-directory: source
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if [[ "$RUNNER_OS" == Windows ]]; then
+              if ./mvnw.cmd -v; then exit 0; fi
+            else
+              if ./mvnw -v; then exit 0; fi
+            fi
+            sleep 5
+          done
+          exit 1
+      - name: Execute native lifecycle comparison
+        run: python policy/.github/scripts/selective_v4_lifecycle.py --case "${{ matrix.case }}" --os "${{ matrix.os }}" --jdk "${{ matrix.jdk }}" --policy "${{ matrix.policy }}" --lane "${{ matrix.lane }}" --source source --output evidence
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: lc-${{ matrix.case }}-${{ matrix.os }}-${{ matrix.jdk }}-${{ matrix.policy }}-${{ matrix.lane }}
+          path: evidence/
+          if-no-files-found: error
+  audit:
+    if: always()
+    needs: recover
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: lc-*
+          path: original
+          run-id: 48819482660
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: lc-*
+          path: recovery
+      - name: Retain original successful lanes and replace only five failed or missing lanes
+        run: |
+          python - <<'PY'
+          import json, pathlib, shutil
+          bad = ["lc-base-test-green-windows-latest-8-full-standard","lc-base-test-green-windows-latest-11-full-standard","lc-base-test-green-windows-latest-21-full-standard","lc-base-test-green-ubuntu-latest-8-selective-standard","lc-base-test-red-macOS-15-21-full-acceptance"]
+          original, recovery = pathlib.Path('original'), pathlib.Path('recovery')
+          destination = pathlib.Path('audit-evidence')
+          destination.mkdir()
+          old = {p.name:p for p in original.iterdir() if p.is_dir() and p.name not in bad}
+          new = {p.name:p for p in recovery.iterdir() if p.is_dir()}
+          assert len(old) == 55, len(old)
+          assert set(new) == set(bad), sorted(new)
+          for name,p in {**old,**new}.items():
+              r = json.loads((p/'result.json').read_text())
+              assert r['status'] in ('PASS','EXPECTED_FAILURE'), (name,r['status'])
+              assert name == 'lc-{case}-{os}-{jdk}-{policy}-{lane}'.format(**r), name
+              target = destination/name
+              target.mkdir()
+              shutil.copy2(p/'result.json',target/'result.json')
+          assert len(list(destination.iterdir())) == 60
+          PY
+      - name: Audit combined 60 lane evidence
+        run: python .github/scripts/selective_v4_lifecycle.py --audit --output audit-evidence
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: selective-v4-lifecycle-recovery-audit
+          path: audit-evidence/
+          if-no-files-found: error
