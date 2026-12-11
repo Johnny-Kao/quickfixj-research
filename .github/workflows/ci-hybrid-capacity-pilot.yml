@@ -1,0 +1,103 @@
+name: Full CI R2 hybrid capacity pilot
+on:
+  push:
+    branches: [research/full-ci-hybrid-capacity-20261212]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify only research files changed
+        shell: bash
+        run: |
+          python - <<'PY'
+          import subprocess
+          base = 'fdc949549b8f08483a3eb3b83155fab99f76dd57'
+          paths = set(subprocess.check_output(['git','diff','--name-only',base,'HEAD'],text=True).splitlines())
+          assert paths == {'.github/scripts/ci_hybrid_capacity_audit.py',
+                           '.github/workflows/ci-hybrid-capacity-pilot.yml',
+                           'docs/ci/FULL_CI_HYBRID_CAPACITY_20261212.md'}, paths
+          PY
+          python .github/scripts/test_ci.py
+  native-macos:
+    needs: preflight
+    name: macOS / JDK ${{ matrix.java }} / native Full
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        java: [8, 11, 21]
+    uses: ./.github/workflows/maven-execute.yml
+    with:
+      os: macOS-15
+      java: ${{ matrix.java }}
+      lane: full
+      timeout: 45
+      coverage: false
+  native-windows:
+    needs: preflight
+    name: Windows / JDK ${{ matrix.java }} / native Full
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        java: [8, 11, 21]
+    uses: ./.github/workflows/maven-execute.yml
+    with:
+      os: windows-latest
+      java: ${{ matrix.java }}
+      lane: full
+      timeout: 45
+      coverage: false
+  audit:
+    needs: [native-macos, native-windows]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 48552569065
+          github-token: ${{ github.token }}
+          pattern: tests-macOS-15-*
+          path: baseline
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 48552569065
+          github-token: ${{ github.token }}
+          pattern: tests-windows-latest-*
+          path: baseline
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: tests-*-full
+          path: candidate
+      - name: Audit exact test identities and native Maven durations
+        run: python .github/scripts/ci_hybrid_capacity_audit.py --baseline baseline --candidate candidate --output hybrid-capacity-audit.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: hybrid-capacity-audit
+          path: hybrid-capacity-audit.json
+          if-no-files-found: error
+      - name: Require all native jobs
+        env:
+          MAC: ${{ needs.native-macos.result }}
+          WIN: ${{ needs.native-windows.result }}
+        run: test "$MAC" = success && test "$WIN" = success
