@@ -1,0 +1,125 @@
+name: Full CI R3 binary policy screen
+on:
+  push:
+    branches: [research/full-ci-r3-binary-policy-20261212]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify unchanged production and native CI baseline
+        shell: bash
+        run: |
+          python - <<'PY'
+          import subprocess
+          base = 'fdc949549b8f08483a3eb3b83155fab99f76dd57'
+          paths = set(subprocess.check_output(['git','diff','--name-only',base,'HEAD'],text=True).splitlines())
+          assert paths == {'.github/scripts/ci_hybrid_capacity_audit.py',
+                           '.github/workflows/ci-hybrid-capacity-pilot.yml',
+                           'docs/ci/FULL_CI_HYBRID_CAPACITY_20261212.md',
+                           '.github/scripts/ci_binary_policy_audit.py',
+                           '.github/workflows/ci-binary-policy-screen.yml',
+                           'docs/ci/FULL_CI_R3_BINARY_POLICY_20261212.md'}, paths
+          PY
+          python .github/scripts/test_ci.py
+          python -m py_compile .github/scripts/ci_binary_policy_audit.py
+  linux:
+    needs: preflight
+    name: Linux / JDK ${{ matrix.java }} / ${{ matrix.lane }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        java: [8, 11, 21]
+        lane: [standard, acceptance, full]
+    uses: ./.github/workflows/maven-execute.yml
+    with:
+      os: ubuntu-latest
+      java: ${{ matrix.java }}
+      lane: ${{ matrix.lane }}
+      timeout: 55
+      coverage: ${{ matrix.java == 21 }}
+  macos:
+    needs: preflight
+    name: macOS / JDK ${{ matrix.java }} / ${{ matrix.lane }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        java: [8, 11, 21]
+        lane: [standard, acceptance, full]
+    uses: ./.github/workflows/maven-execute.yml
+    with:
+      os: macOS-15
+      java: ${{ matrix.java }}
+      lane: ${{ matrix.lane }}
+      timeout: 55
+      coverage: false
+  windows:
+    needs: preflight
+    name: Windows / JDK ${{ matrix.java }} / ${{ matrix.lane }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        java: [8, 11, 21]
+        lane: [standard, acceptance, full]
+    uses: ./.github/workflows/maven-execute.yml
+    with:
+      os: windows-latest
+      java: ${{ matrix.java }}
+      lane: ${{ matrix.lane }}
+      timeout: 55
+      coverage: false
+  audit:
+    needs: [linux, macos, windows]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: tests-*
+          path: test-inputs
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-input-*
+          path: coverage-inputs
+      - name: Compare all eight policies, inventory, bytecode and coverage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/ci_binary_policy_audit.py --tests test-inputs --coverage coverage-inputs --output binary-evidence --repo "$GITHUB_REPOSITORY" --run-id "$GITHUB_RUN_ID"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: binary-policy-audit
+          path: binary-evidence/
+          if-no-files-found: error
+      - name: Require all native execution jobs
+        env:
+          LINUX: ${{ needs.linux.result }}
+          MAC: ${{ needs.macos.result }}
+          WIN: ${{ needs.windows.result }}
+        run: test "$LINUX" = success && test "$MAC" = success && test "$WIN" = success
