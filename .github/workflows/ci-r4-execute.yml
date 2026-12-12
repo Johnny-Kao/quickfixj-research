@@ -1,0 +1,87 @@
+name: Native Maven execution
+on:
+  workflow_call:
+    inputs:
+      policy:
+        type: string
+        required: true
+      os:
+        type: string
+        required: true
+      java:
+        type: number
+        required: true
+      lane:
+        type: string
+        required: true
+      timeout:
+        type: number
+        default: 45
+      coverage:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  execute:
+    name: Maven
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: ${{ inputs.timeout }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure Windows pagefile
+        if: runner.os == 'Windows'
+        uses: al-cheb/configure-pagefile-action@v1.5
+        with:
+          minimum-size: 8GB
+          maximum-size: 16GB
+          disk-root: 'C:'
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: ${{ inputs.java }}
+          cache: maven
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Run Maven lane
+        id: maven
+        env:
+          LANE: ${{ inputs.lane }}
+        run: python .github/scripts/ci.py run "$env:LANE" ci-results
+        shell: pwsh
+      - name: Summarize test result
+        if: always()
+        env:
+          LANE: ${{ inputs.lane }}
+          MAVEN_OUTCOME: ${{ steps.maven.outcome }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          $outcome = $env:MAVEN_OUTCOME
+          if ($env:JOB_STATUS -eq "cancelled") { $outcome = "cancelled" }
+          elseif (-not $outcome -or $outcome -eq "skipped") { $outcome = "failure" }
+          python .github/scripts/ci.py summary "$env:LANE" ci-results "$outcome"
+        shell: pwsh
+      - name: Upload test logs and reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.policy }}-tests-${{ inputs.os }}-${{ inputs.java }}-${{ inputs.lane }}
+          path: |
+            ci-results/
+            **/target/surefire-reports/
+          if-no-files-found: warn
+      - name: Collect coverage inputs
+        if: inputs.coverage
+        env:
+          LANE: ${{ inputs.lane }}
+        run: python .github/scripts/ci.py pack-coverage "$env:LANE" ci-coverage
+        shell: pwsh
+      - name: Upload coverage inputs
+        if: inputs.coverage
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.policy }}-coverage-input-${{ inputs.lane }}
+          path: ci-coverage/
+          if-no-files-found: error
