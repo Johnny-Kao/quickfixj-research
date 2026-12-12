@@ -1,0 +1,91 @@
+name: Full CI R4 serial wall-time benchmark
+on:
+  push:
+    branches: [research/full-ci-r4-serial-walltime-20261212]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ready:
+    name: Benchmark ready
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify unchanged native source and CI baseline
+        shell: bash
+        run: |
+          python - <<'PY'
+          import subprocess
+          paths = set(subprocess.check_output(['git','diff','--name-only','505ed0c32da69bebf10975b5528d40cfa196c9e9','HEAD'],text=True).splitlines())
+          assert paths == {'.github/workflows/ci-r4-execute.yml',
+                           '.github/workflows/ci-r4-policy.yml',
+                           '.github/workflows/ci-r4-serial-walltime.yml',
+                           '.github/scripts/ci_r4_serial_audit.py',
+                           'docs/ci/FULL_CI_R4_SERIAL_WALLTIME_20261212.md'}, paths
+          PY
+          python -m py_compile .github/scripts/ci_r4_serial_audit.py
+  sss:
+    name: SSS
+    needs: ready
+    uses: ./.github/workflows/ci-r4-policy.yml
+    with:
+      policy: SSS
+  ssn:
+    name: SSN
+    needs: [ready, sss]
+    if: ${{ !cancelled() && needs.ready.result == 'success' }}
+    uses: ./.github/workflows/ci-r4-policy.yml
+    with:
+      policy: SSN
+  snn:
+    name: SNN
+    needs: [ready, ssn]
+    if: ${{ !cancelled() && needs.ready.result == 'success' }}
+    uses: ./.github/workflows/ci-r4-policy.yml
+    with:
+      policy: SNN
+  audit:
+    name: Serial policy audit
+    needs: [sss, ssn, snn]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '*-tests-*'
+          path: inputs
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '*-coverage-*'
+          path: inputs
+      - name: Audit test parity and measured policy elapsed time
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/ci_r4_serial_audit.py --inputs inputs --output serial-evidence/audit.json --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: serial-policy-audit
+          path: serial-evidence/
+          if-no-files-found: error
+      - name: Require all policy gates
+        env:
+          SSS: ${{ needs.sss.result }}
+          SSN: ${{ needs.ssn.result }}
+          SNN: ${{ needs.snn.result }}
+        run: test "$SSS" = success && test "$SSN" = success && test "$SNN" = success
