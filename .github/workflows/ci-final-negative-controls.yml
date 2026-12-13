@@ -1,0 +1,140 @@
+name: Full CI final negative controls
+on:
+  push:
+    branches: [research/full-ci-final-negative-controls-20261213]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ready:
+    name: Negative benchmark ready
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Wait for positive benchmark to finish before starting test runners
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 49113196825 --repo "$GITHUB_REPOSITORY" --interval 60
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Validate research-only additions
+        run: |
+          python - <<'PY'
+          import subprocess
+          paths=set(subprocess.check_output(['git','diff','--name-only','007fb3291ef1149929d484cab458955c8251ee3e','HEAD'],text=True).splitlines())
+          assert paths == {'.github/scripts/ci_final_negative_controls.py','.github/workflows/ci-final-negative-controls.yml'},paths
+          PY
+          python -m py_compile .github/scripts/ci_final_negative_controls.py
+          git cat-file -e 8ac36b3d4e17fe2e54cb6572d486db2aea260976:docs/ci/full-ci-comparison-cases.json
+  negative:
+    needs: ready
+    name: ${{ matrix.policy }} / ${{ matrix.case }} / ${{ matrix.lane }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        include:
+          - policy: NNN
+            case: decimal_format
+            lane: full
+          - policy: SNN
+            case: decimal_format
+            lane: standard
+          - policy: NNN
+            case: onLogon
+            lane: full
+          - policy: SNN
+            case: onLogon
+            lane: standard
+          - policy: NNN
+            case: queue_drain_count
+            lane: full
+          - policy: SNN
+            case: queue_drain_count
+            lane: standard
+          - policy: NNN
+            case: acceptance_expectation
+            lane: full
+          - policy: SNN
+            case: acceptance_expectation
+            lane: acceptance
+    env:
+      CASE_ID: ${{ matrix.case }}
+      LANE: ${{ matrix.lane }}
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8:backslashreplace
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated regression
+        id: prepare
+        run: python .github/scripts/ci_final_negative_controls.py prepare "$CASE_ID" "$LANE" ci-results
+      - name: Run actual Maven lane
+        id: maven
+        run: python .github/scripts/ci.py run "$LANE" ci-results
+      - name: Summarize actual Maven result
+        if: always() && steps.maven.outcome != 'skipped'
+        env:
+          OUTCOME: ${{ steps.maven.outcome }}
+        run: python .github/scripts/ci.py summary "$LANE" ci-results "$OUTCOME"
+      - name: Verify expected assertion
+        if: always() && steps.prepare.outcome == 'success'
+        run: python .github/scripts/ci_final_negative_controls.py verify "$CASE_ID" "$LANE" ci-results
+      - name: Restore original source
+        if: always() && steps.prepare.outcome == 'success'
+        run: |
+          python .github/scripts/ci_final_negative_controls.py restore ci-results
+          git diff --exit-code
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: negative-${{ matrix.policy }}-${{ matrix.case }}
+          path: |
+            ci-results/
+            **/target/surefire-reports/
+          if-no-files-found: error
+  audit:
+    name: Negative control audit (success means expected red)
+    needs: [ready, negative]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: negative-*
+          path: inputs
+      - name: Require identical mutation and real expected test failure in both policies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/ci_final_negative_controls.py audit --inputs inputs --output negative-evidence/audit.json --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: negative-control-audit
+          path: negative-evidence/
+          if-no-files-found: error
