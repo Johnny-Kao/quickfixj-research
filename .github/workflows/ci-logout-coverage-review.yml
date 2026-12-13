@@ -1,0 +1,48 @@
+name: R5 focused logout coverage review
+on:
+  push:
+    branches: [research/full-ci-r5-logout-coverage-review-20261213]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: utf-8:backslashreplace
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify research-only changes
+        shell: bash
+        run: |
+          python - <<'PY'
+          import subprocess
+          base = '09b2d465735b5e91b8be326519f11e5d37c3b766'
+          paths = set(subprocess.check_output(['git','diff','--name-only',base,'HEAD'],text=True).splitlines())
+          assert paths == {'.github/scripts/ci_logout_coverage_review.py',
+                           '.github/workflows/ci-logout-coverage-review.yml'}, paths
+          PY
+      - name: Compare existing test, one tick and two ticks
+        run: python .github/scripts/ci_logout_coverage_review.py --output logout-review
+      - name: Verify original source restored
+        if: always()
+        run: git diff --exit-code -- quickfixj-core
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: logout-coverage-review
+          path: logout-review/
+          if-no-files-found: error
