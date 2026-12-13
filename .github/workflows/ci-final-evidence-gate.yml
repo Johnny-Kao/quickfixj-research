@@ -1,0 +1,79 @@
+name: Full CI final evidence gate (read-only)
+on:
+  push:
+    branches: [research/full-ci-final-evidence-gate-20261214]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evidence:
+    name: Revalidate original red jobs and positive benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 49113907735
+          github-token: ${{ github.token }}
+          pattern: negative-*
+          path: inputs/historical
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 49168807727
+          github-token: ${{ github.token }}
+          pattern: negative-*
+          path: inputs/current
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 49113196825
+          github-token: ${{ github.token }}
+          name: final-native-vs-snn-audit
+          path: positive
+      - name: Independently revalidate all eight genuine failing lanes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/ci_final_negative_recovery.py audit --inputs inputs --output evidence/negative.json --repo "$GITHUB_REPOSITORY" --run 49168807727
+      - name: Verify positive results and preserve outstanding coverage review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, subprocess
+          from collections import Counter
+          p=json.loads(pathlib.Path('positive/audit.json').read_text())
+          n=json.loads(pathlib.Path('evidence/negative.json').read_text())
+          assert p['run']=='49113196825' and p['attempt']==1 and not p['errors']
+          assert n['run']=='49168807727' and n['historical_run']=='49113907735'
+          assert n['detected_both']==n['expected']==4 and not n['errors']
+          assert [r['policy'] for r in p['policies']]==['NNN','SNN']
+          for r in p['policies']:
+              assert len(r['tests'])==9 and all(x['match'] and x['count']==1905 for x in r['tests'])
+              assert r['coverage']['bytecode_identity'] and r['coverage']['source_lines']==9385
+          repo=os.environ['GITHUB_REPOSITORY']
+          raw=subprocess.check_output(['gh','api','--paginate','--slurp',f'repos/{repo}/actions/runs/49113196825/jobs?per_page=100&filter=latest'],text=True)
+          jobs=[j for page in json.loads(raw) for j in page['jobs']]
+          assert len(jobs)==29 and all(j['conclusion']=='success' for j in jobs)
+          coverage=p['policies'][1]['coverage']
+          out=dict(positive_run=p['run'],positive_jobs_passed=len(jobs),
+                   negative_runs=[n['historical_run'],n['run']],negative_controls_detected=4,
+                   genuine_red_jobs=8,wall_seconds={r['policy']:r['timing']['wall_seconds'] for r in p['policies']},
+                   coverage_gate=coverage['gate'],coverage_differences=coverage['counter_differences'],
+                   promotion='NOT_APPROVED',evidence_gate='PASS')
+          pathlib.Path('evidence/summary.json').write_text(json.dumps(out,indent=2))
+          print(json.dumps(out,indent=2))
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+              f.write('## Evidence gate: PASS\n\n- Positive benchmark: 29/29 jobs passed.\n- Negative controls: 4/4 paired cases, 8 genuine red test jobs.\n- Original red runs are intentionally retained.\n- Coverage review remains outstanding; this is not a promotion gate.\n')
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: final-evidence-gate
+          path: evidence/
+          if-no-files-found: error
