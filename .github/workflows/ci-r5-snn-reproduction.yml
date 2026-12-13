@@ -1,0 +1,100 @@
+name: Full CI R5 independent SNN reproduction
+on:
+  push:
+    branches: [research/full-ci-r5-snn-reproduction-20261213]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ready:
+    name: Benchmark ready
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify immutable test and execution baseline
+        shell: bash
+        run: |
+          python - <<'PY'
+          import subprocess
+          base = 'b2b56856e2603621a28562d9104e127fd5bf6525'
+          paths = set(subprocess.check_output(['git','diff','--name-only',base,'HEAD'],text=True).splitlines())
+          assert paths == {'.github/scripts/ci_r5_snn_reproduction.py',
+                           '.github/workflows/ci-r5-snn-reproduction.yml',
+                           'docs/ci/FULL_CI_R5_SNN_REPRODUCTION_20261213.md'}, paths
+          PY
+          python -m py_compile .github/scripts/ci_r5_snn_reproduction.py
+  snn:
+    name: SNN
+    needs: ready
+    uses: ./.github/workflows/ci-r4-policy.yml
+    with:
+      policy: SNN
+  audit:
+    name: Independent reproduction audit
+    needs: snn
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 48967586541
+          github-token: ${{ github.token }}
+          pattern: SSS-tests-*
+          path: historical
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 48967586541
+          github-token: ${{ github.token }}
+          pattern: '*-coverage-*'
+          path: historical
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 48967586541
+          github-token: ${{ github.token }}
+          name: serial-policy-audit
+          path: historical/serial-policy-audit
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 48941739934
+          github-token: ${{ github.token }}
+          pattern: coverage-input-*
+          path: r3
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 48941739934
+          github-token: ${{ github.token }}
+          name: binary-policy-audit
+          path: r3/binary-policy-audit
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: SNN-*
+          path: current
+      - name: Compare full inventory, coverage samples and independent wall time
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/ci_r5_snn_reproduction.py --historical historical --current current --r3 r3 --output reproduction-evidence/audit.json --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: snn-reproduction-audit
+          path: reproduction-evidence/
+          if-no-files-found: error
+      - name: Require complete SNN execution
+        env:
+          SNN: ${{ needs.snn.result }}
+        run: test "$SNN" = success
