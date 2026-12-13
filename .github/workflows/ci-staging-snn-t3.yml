@@ -1,0 +1,143 @@
+name: QuickFIX/J staging SNN T3
+on:
+  push:
+    branches: [validation/staging-full-ci-snn-t3-20261214]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ready:
+    name: Benchmark ready
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: Johnny-Kao/quickfixj
+          ref: 2b59262a0f9e9c6df39d5881fac6821d53b0a6de
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Require exact frozen staging head and CI-only changes
+        run: |
+          python - <<'PY'
+          import subprocess
+          def git(*args):
+              return subprocess.check_output(['git',*args],text=True).strip()
+          base='d3c4fb41d824aa5d075737d71a00a76cac8560a0'
+          assert git('rev-parse','HEAD')=='2b59262a0f9e9c6df39d5881fac6821d53b0a6de'
+          assert git('rev-list','--count',base+'..HEAD')=='2'
+          assert set(git('diff','--name-only',base,'HEAD').splitlines())=={
+              '.github/scripts/ci.py','.github/scripts/test_ci.py',
+              '.github/workflows/maven.yml','.github/workflows/maven-execute.yml'}
+          subprocess.run(['git','diff','--check',base,'HEAD'],check=True)
+          PY
+          python .github/scripts/test_ci.py
+  original:
+    name: NNN
+    needs: ready
+    uses: ./.github/workflows/ci-staging-snn-t3-native.yml
+    with:
+      policy: NNN
+  candidate:
+    name: SNN
+    needs: [ready, original]
+    if: ${{ !cancelled() && needs.ready.result == 'success' }}
+    uses: ./.github/workflows/ci-staging-snn-t3-policy.yml
+    with:
+      policy: SNN
+  jdbc-review:
+    name: JdbcLog targeted coverage review
+    needs: [ready,candidate]
+    if: ${{ !cancelled() && needs.ready.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: Johnny-Kao/quickfixj
+          ref: 2b59262a0f9e9c6df39d5881fac6821d53b0a6de
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Reproduce recursive JDBC error handling coverage with existing test
+        run: |
+          python - <<'PY'
+          import sys, pathlib, subprocess, json, shutil, xml.etree.ElementTree as ET
+          sys.path.insert(0,'.github/scripts')
+          import ci
+          assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()=='2b59262a0f9e9c6df39d5881fac6821d53b0a6de'
+          subprocess.run(ci.maven_command(['install','-DskipTests','-DskipAT=true']),check=True)
+          target=pathlib.Path('quickfixj-core/target')
+          out=pathlib.Path('jdbc-review')
+          out.mkdir()
+          rows=[]
+          for attempt in range(1,4):
+              (target/'jacoco.exec').unlink(missing_ok=True)
+              shutil.rmtree(target/'site/jacoco',ignore_errors=True)
+              shutil.rmtree(target/'surefire-reports',ignore_errors=True)
+              subprocess.run(ci.maven_command(['-pl','quickfixj-core','-Dtest=JdbcLogTest#testHandlesRecursivelyFailingException','-Dsurefire.failIfNoSpecifiedTests=true','jacoco:prepare-agent','surefire:test','jacoco:report']),check=True)
+              report=target/'site/jacoco/jacoco.xml'
+              node=ET.parse(report).getroot().find("./package[@name='quickfix']/sourcefile[@name='JdbcLog.java']")
+              counters={l.attrib['nr']:[int(l.attrib[k]) for k in ('mi','ci','mb','cb')] for l in node.findall('line') if 153<=int(l.attrib['nr'])<=157}
+              totals,failures=ci.report_results(pathlib.Path('.'))
+              assert totals['tests']==1 and totals['passed']==1 and not failures
+              assert len(counters)==5
+              rows.append(dict(attempt=attempt,counters=counters,tests=totals))
+              shutil.copy2(report,out/f'jacoco-{attempt}.xml')
+              shutil.copy2(target/'surefire-reports/TEST-quickfix.JdbcLogTest.xml',out/f'test-{attempt}.xml')
+              ci.write_json(out/'review.json',dict(stage='2b59262a0f9e9c6df39d5881fac6821d53b0a6de',samples=rows))
+          print(json.dumps(rows,indent=2))
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: staging-jdbc-review
+          path: jdbc-review/
+          if-no-files-found: error
+  audit:
+    name: Staging T3 evidence audit
+    needs: [original,candidate,jdbc-review]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '*-tests-*'
+          path: inputs
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '*-coverage-*'
+          path: inputs
+      - name: Verify staging baseline and candidate evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/ci_staging_snn_t3_audit.py --inputs inputs --output staging-t3/audit.json --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: staging-snn-t3-audit
+          path: staging-t3/
+          if-no-files-found: error
+      - name: Require complete validation
+        env:
+          ORIGINAL: ${{ needs.original.result }}
+          CANDIDATE: ${{ needs.candidate.result }}
+          JDBC: ${{ needs.jdbc-review.result }}
+        run: test "$ORIGINAL" = success && test "$CANDIDATE" = success && test "$JDBC" = success
