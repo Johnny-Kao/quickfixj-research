@@ -1,0 +1,88 @@
+name: Full CI final original native vs SNN
+on:
+  push:
+    branches: [research/full-ci-final-native-vs-snn-20261213]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ready:
+    name: Benchmark ready
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify immutable product and native execution baseline
+        shell: bash
+        run: |
+          python - <<'PY'
+          import subprocess
+          paths = set(subprocess.check_output(['git','diff','--name-only','09b2d465735b5e91b8be326519f11e5d37c3b766','HEAD'],text=True).splitlines())
+          assert paths == {'.github/workflows/ci-final-original-policy.yml',
+                           '.github/workflows/ci-final-native-vs-snn.yml',
+                           '.github/scripts/ci_final_native_vs_snn.py',
+                           'docs/ci/FULL_CI_FINAL_NATIVE_VS_SNN_20261213.md'}, paths
+          PY
+          python -m py_compile .github/scripts/ci_final_native_vs_snn.py
+  original:
+    name: NNN
+    needs: ready
+    uses: ./.github/workflows/ci-final-original-policy.yml
+    with:
+      policy: NNN
+  candidate:
+    name: SNN
+    needs: [ready, original]
+    if: ${{ !cancelled() && needs.ready.result == 'success' }}
+    uses: ./.github/workflows/ci-r4-policy.yml
+    with:
+      policy: SNN
+  audit:
+    name: Final comparison audit
+    needs: [original, candidate]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '*-tests-*'
+          path: inputs
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '*-coverage-*'
+          path: inputs
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 49092931698
+          github-token: ${{ github.token }}
+          name: snn-reproduction-audit
+          path: historical
+      - name: Compare original and final candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/ci_final_native_vs_snn.py --inputs inputs --output final-evidence/audit.json --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --review-history historical/audit.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: final-native-vs-snn-audit
+          path: final-evidence/
+          if-no-files-found: error
+      - name: Require both complete policy gates
+        env:
+          ORIGINAL: ${{ needs.original.result }}
+          CANDIDATE: ${{ needs.candidate.result }}
+        run: test "$ORIGINAL" = success && test "$CANDIDATE" = success
