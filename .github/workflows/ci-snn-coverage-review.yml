@@ -1,0 +1,88 @@
+name: SNN targeted coverage mechanism review
+on:
+  push:
+    branches: [validation/snn-coverage-review-20261214]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: research
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: Johnny-Kao/quickfixj
+          ref: 0bb1ca836b8c3c0d5ae95d8b6c0538296f42aa78
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: candidate/**/pom.xml
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Run isolated coverage controls
+        working-directory: candidate
+        run: |
+          python - <<'PY'
+          import sys, pathlib, subprocess, json, shutil, xml.etree.ElementTree as ET
+          sys.path.insert(0,'.github/scripts')
+          import ci
+          assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()=='0bb1ca836b8c3c0d5ae95d8b6c0538296f42aa78'
+          probes=pathlib.Path('../research/docs/ci/coverage-review')
+          src=pathlib.Path('quickfixj-core/src/test/java')
+          for name,package in [('Jdbc','quickfix'),('Connect','quickfix/mina/initiator'),('Socket','quickfix/mina'),('Dispatcher','quickfix/mina')]:
+              file=name+'CoverageProbeTest.java'
+              shutil.copy2(probes/file,src/package/file)
+          subprocess.run(ci.maven_command(['install','-DskipTests','-DskipAT=true']),check=True)
+          target=pathlib.Path('quickfixj-core/target')
+          out=pathlib.Path('../coverage-review')
+          out.mkdir()
+          cases=[
+              ('jdbc-missing','JdbcCoverageProbeTest#missingTables','quickfix','JdbcLog.java',[153,154,155,156,157],True),
+              ('jdbc-present','JdbcCoverageProbeTest#initializedTables','quickfix','JdbcLog.java',[153,154,155,156,157],False),
+              ('connect','ConnectCoverageProbeTest','quickfix/mina/initiator','IoSessionInitiator.java',[273,274],True),
+              ('socket','SocketCoverageProbeTest','quickfix/mina','AbstractIoHandler.java',[90],True),
+              ('dispatcher','DispatcherCoverageProbeTest','quickfix/mina','ThreadPerSessionEventHandlingStrategy.java',[199,200],True)]
+          results=[]
+          for label,test,package,source,numbers,expected in cases:
+              (target/'jacoco.exec').unlink(missing_ok=True)
+              shutil.rmtree(target/'site/jacoco',ignore_errors=True)
+              shutil.rmtree(target/'surefire-reports',ignore_errors=True)
+              subprocess.run(ci.maven_command(['-pl','quickfixj-core','-Dtest='+test,'-Dsurefire.failIfNoSpecifiedTests=true','jacoco:prepare-agent','surefire:test','jacoco:report']),check=True)
+              report=target/'site/jacoco/jacoco.xml'
+              node=ET.parse(report).getroot().find(f"./package[@name='{package}']/sourcefile[@name='{source}']")
+              counters={int(l.attrib['nr']):[int(l.attrib[k]) for k in ('mi','ci','mb','cb')] for l in node.findall('line') if int(l.attrib['nr']) in numbers}
+              totals,failures=ci.report_results(pathlib.Path('.'))
+              assert totals['tests']==1 and totals['passed']==1 and not failures, totals
+              assert set(counters)==set(numbers), counters
+              shutil.copy2(report,out/(label+'.xml'))
+              shutil.copytree(target/'surefire-reports',out/label)
+              if label.startswith('jdbc'):
+                  matched=all((counters[n][1]>0)==expected for n in numbers[1:]) and counters[153][3]==(2 if expected else 1)
+              elif label=='socket':
+                  matched=counters[90][3]==4
+              elif label=='dispatcher':
+                  matched=counters[199][3]==4 and counters[200][1]>0
+              else:
+                  matched=all(counters[n][1]>0 for n in numbers)
+              results.append(dict(case=label,test=test,counters=counters,matched=matched))
+              ci.write_json(out/'review.json',dict(stage='0bb1ca836b8c3c0d5ae95d8b6c0538296f42aa78',cases=results))
+          print(json.dumps(results,indent=2))
+          assert all(r['matched'] for r in results), results
+          assert not subprocess.check_output(['git','diff','--name-only'],text=True).strip(), "Tracked source changed"
+          PY
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: targeted-coverage-review
+          path: coverage-review/
+          if-no-files-found: warn
