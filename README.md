@@ -7,10 +7,11 @@ QuickFIX/J
 
 The proposed upstream change is now a **Linux-only split**, with native full-reactor testing on macOS and Windows. All nine OS/JDK pairs remain required. This is separate from the earlier all-platform split running on this research repository's master branch.
 
-- [Final candidate and validation evidence](docs/ci/SNN_SUBMISSION.md): exact staging revision, benchmark scope, fault-detection checks, limitations and maintainer instructions.
+- [CI architecture and maintenance README](docs/ci/README.md): workflow design, native commands, settings, diagnostics, coverage and rollback.
+- [Final candidate and validation evidence](docs/ci/SNN_SUBMISSION.md): exact staging revision, benchmark scope, fault-detection checks and limitations.
 - [Clean staging branch](https://github.com/Johnny-Kao/quickfixj/tree/staging/full-ci-snn-maintainability): two commits affecting four CI files only; no Java/POM/test-source changes.
 - Earlier staging comparison: **60:48 → 31:52** (47.6% shorter elapsed time; 270.42 → 270.92 runner-minutes). These are measurements of the preceding staging revision, not the final candidate. Final-candidate full-matrix equivalence and four paired negative controls passed; clean timing repeats were interrupted by macOS runner allocation cancellations.
-- [Historical research results](https://github.com/Johnny-Kao/quickfixj-research/blob/fdc949549b8f08483a3eb3b83155fab99f76dd57/README.md#ci-performance-research-december-2026) and [research-master maintenance guide](docs/ci/README.md) remain available.
+- [Historical research results](https://github.com/Johnny-Kao/quickfixj-research/blob/fdc949549b8f08483a3eb3b83155fab99f76dd57/README.md#ci-performance-research-december-2026) and [research-master maintenance guide](docs/ci/RESEARCH_MASTER.md) remain available.
 
 No upstream PR has been opened for this CI change. No upstream deployment or billing savings are claimed.
 

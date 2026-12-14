@@ -39,29 +39,7 @@ Fork-native workflow dispatch was unavailable (HTTP 422). Research workflows pin
 
 ## Maintaining the proposed CI
 
-Start with **CI result**. Inspect a failed Maven job's Summary and `tests-<os>-<jdk>-<lane>` artifact for exit codes, stage durations, failed tests and original Surefire XML. Re-run failed jobs if appropriate; artifact overwrite is enabled. A cancelled job or incomplete evidence cannot satisfy the aggregate gate.
-
-| Change | Location |
-| --- | --- |
-| OS/JDK matrix, triggers, concurrency, coverage anchor | `.github/workflows/maven.yml` (Unix and Windows JDK lists separately) |
-| Shared runner setup, 45-minute Maven job timeout | `.github/workflows/maven-execute.yml` |
-| Native Maven arguments and lane definitions | `COMMON` and `LANES` in `.github/scripts/ci.py` |
-| Diagnostic or coverage validation behavior | `.github/scripts/ci.py` and `.github/scripts/test_ci.py` |
-| Normal Java or acceptance test | Existing test directories; no CI mapping needed |
-
-Use a clean checkout with the desired JDK and Python 3.12. The adapter uses only Python's standard library.
-
-```sh
-python .github/scripts/test_ci.py
-python .github/scripts/ci.py run standard ci-results
-python .github/scripts/ci.py summary standard ci-results success
-```
-
-Use `failure` for a failed run rather than `success`. Use a fresh checkout for Acceptance or full validation. The adapter prints the exact Maven commands. Do not copy built artifacts across independent test runners.
-
-Coverage is collected on Ubuntu JDK21. Native XML for other modules is retained; Core standard/acceptance JaCoCo execution data is merged only after source, JDK and compiled class identities agree. Codecov upload remains upstream-only. Empty or inconsistent coverage inputs fail the gate.
-
-Use Actions → Java CI → Run workflow → `validation=full` to fall back to full-reactor testing, not to restore historical scheduling. Revert the CI commits for a complete rollback. Before merging, the maintainer must check whether old `Test JDK …` check names are required and migrate them to `CI result` if appropriate. No repository protection settings were changed.
+See [Java CI — architecture and maintenance](README.md) for the detailed configuration, commands, coverage flow, diagnostics and rollback. Required-check migration and upstream Codecov validation remain rollout considerations.
 
 ## Submission boundary
 

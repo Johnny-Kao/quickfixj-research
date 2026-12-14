@@ -1,13 +1,15 @@
 # Please see the documentation for all configuration options:
 # https://docs.github.com/github/administering-a-repository/configuration-options-for-dependency-updates
 
+# Research repository: keep dependency versions fixed during experiments.
+# Dependabot alerts are managed separately in repository settings.
 version: 2
 updates:
   - package-ecosystem: "maven"
     directory: "/"
     schedule:
       interval: "daily"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 0
     ignore:
       - dependency-name: "org.junit.jupiter:junit-jupiter-engine"
         versions: [">=6.a0", "<7"]
@@ -21,4 +23,4 @@ updates:
     directory: "/"
     schedule:
       interval: "daily"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 0
