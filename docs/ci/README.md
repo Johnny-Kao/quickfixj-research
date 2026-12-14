@@ -1,4 +1,6 @@
-# Maintaining Java CI
+# Maintaining Java CI — research master (historical all-platform split)
+
+This guide describes the existing research-master implementation, not the proposed upstream Linux-only split. For the final candidate's configuration, validation and rollback instructions, see [SNN submission notes](SNN_SUBMISSION.md). The historical research implementation is retained unchanged.
 
 ## Everyday use
 

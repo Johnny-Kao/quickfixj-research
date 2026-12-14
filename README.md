@@ -5,19 +5,14 @@ QuickFIX/J
 
 ## CI performance research (December 2026)
 
-Measured GitHub Actions Full CI results (single successful runs; same Ubuntu/macOS/Windows × JDK 8/11/21 combinations). These results concern **this research repository**, not an upstream release:
+The proposed upstream change is now a **Linux-only split**, with native full-reactor testing on macOS and Windows. All nine OS/JDK pairs remain required. This is separate from the earlier all-platform split running on this research repository's master branch.
 
-| Configuration | Workflow wall time | Sum of job durations (runner-min) | Result |
-| --- | ---: | ---: | --- |
-| [Original upstream-style workflow](https://github.com/Johnny-Kao/quickfixj-research/actions/runs/47642894647) | 60:01 | 266.05 | PASS (9 jobs) |
-| [Independent Standard / Acceptance jobs](https://github.com/Johnny-Kao/quickfixj-research/actions/runs/47645825741) | 47:31 | 273.07 | PASS (18 test jobs) |
-| [Increased Unix job concurrency](https://github.com/Johnny-Kao/quickfixj-research/actions/runs/47715391850) | **32:23** | **269.28** | **PASS (18 test jobs, coverage and final gate)** |
+- [Final candidate and validation evidence](docs/ci/SNN_SUBMISSION.md): exact staging revision, benchmark scope, fault-detection checks, limitations and maintainer instructions.
+- [Clean staging branch](https://github.com/Johnny-Kao/quickfixj/tree/staging/full-ci-snn-maintainability): two commits affecting four CI files only; no Java/POM/test-source changes.
+- Earlier staging comparison: **60:48 → 31:52** (47.6% shorter elapsed time; 270.42 → 270.92 runner-minutes). These are measurements of the preceding staging revision, not the final candidate. Final-candidate full-matrix equivalence and four paired negative controls passed; clean timing repeats were interrupted by macOS runner allocation cancellations.
+- [Historical research results](https://github.com/Johnny-Kao/quickfixj-research/blob/fdc949549b8f08483a3eb3b83155fab99f76dd57/README.md#ci-performance-research-december-2026) and [research-master maintenance guide](docs/ci/README.md) remain available.
 
-**Observed change vs. original:** workflow wall time decreased **46.0%** (60:01 → 32:23), while the sum of job execution durations increased **1.2%** (266.05 → 269.28 runner-minutes). Compared with the previous optimized version, scheduling alone reduced wall time **31.8%** (47:31 → 32:23), with runner-minutes decreasing **1.4%**.
-
-**Why it improved:** Standard and Acceptance testing were split into independently scheduled jobs. A subsequent scheduling experiment raised the Unix matrix `max-parallel` setting from 4 to 12, reducing artificial delays for macOS jobs. These results demonstrate faster **workflow completion**, not a 46% improvement in Java execution speed or compute efficiency. Runner-minutes are not equivalent to billed cost because runner pricing differs by OS; one run per configuration is not enough to establish a stable statistical improvement.
-
-**Status:** This research fork now promotes the validated Full CI scheduling and reliability changes to `master`; upstream remains unchanged. The [reliability acceptance run](https://github.com/Johnny-Kao/quickfixj-research/actions/runs/48545417369) passed 28/28 jobs, including all nine OS/JDK configurations, coverage, and seven regression checks. The earlier [30-case comparison](https://github.com/Johnny-Kao/quickfixj-research/actions/runs/48525306763) and the five subsequent targeted regression checks are separate evidence sets: the 24 previously detected cases were not rerun on the reliability revision. One equivalent case was excluded. The earlier performance timings above remain historical measurements, not new measurements of the promoted revision. Selective CI remains a separate research effort.
+No upstream PR has been opened for this CI change. No upstream deployment or billing savings are claimed.
 
 ---
 
@@ -26,7 +21,7 @@ Measured GitHub Actions Full CI results (single successful runs; same Ubuntu/mac
 [![Sonatype Central](https://maven-badges.sml.io/sonatype-central/org.quickfixj/quickfixj-core/badge.svg)](https://maven-badges.sml.io/sonatype-central/org.quickfixj/quickfixj-core)
 [![codecov](https://codecov.io/gh/quickfix-j/quickfixj/graph/badge.svg?token=svUBx8TTzQ)](https://codecov.io/gh/quickfix-j/quickfixj)
 
-This is the official QuickFIX/J project repository.
+The official QuickFIX/J project repository is [quickfix-j/quickfixj](https://github.com/quickfix-j/quickfixj).
 
 ## intro
 QuickFIX/J is a full featured messaging engine for the FIX protocol (FIX versions 4.0 - 5.0SP2/FIXT1.1 and FIXLatest).
