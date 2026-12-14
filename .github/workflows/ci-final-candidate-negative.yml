@@ -1,0 +1,134 @@
+name: QuickFIX/J final QC negative controls
+on:
+  push:
+    branches: [validation/snn-final-negative-qc-20261215]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  negative:
+    name: ${{ matrix.policy }} / ${{ matrix.case }} / ${{ matrix.lane }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - policy: NNN
+            case: boolean_format
+            lane: full
+          - policy: SNN
+            case: boolean_format
+            lane: standard
+          - policy: NNN
+            case: day_format
+            lane: full
+          - policy: SNN
+            case: day_format
+            lane: standard
+          - policy: NNN
+            case: memory_sequence
+            lane: full
+          - policy: SNN
+            case: memory_sequence
+            lane: standard
+          - policy: NNN
+            case: acceptance_expectation
+            lane: full
+          - policy: SNN
+            case: acceptance_expectation
+            lane: acceptance
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: research
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: Johnny-Kao/quickfixj
+          ref: 0bb1ca836b8c3c0d5ae95d8b6c0538296f42aa78
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: corretto
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: candidate/**/pom.xml
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated control
+        working-directory: candidate
+        env:
+          CASE: ${{ matrix.case }}
+          LANE: ${{ matrix.lane }}
+        run: |
+          cp ../research/.github/scripts/ci_final_candidate_negative.py .github/scripts/
+          cp ../research/.github/scripts/ci_r4_serial_audit.py .github/scripts/
+          cp ../research/.github/scripts/ci_hybrid_capacity_audit.py .github/scripts/
+          cp ../research/.github/scripts/ci_binary_policy_audit.py .github/scripts/
+          python .github/scripts/ci_final_candidate_negative.py prepare "$CASE" "$LANE" negative-out
+      - name: Run actual Maven lane
+        id: maven
+        working-directory: candidate
+        env:
+          LANE: ${{ matrix.lane }}
+        run: python .github/scripts/ci.py run "$LANE" negative-out
+      - name: Summarize negative lane
+        if: always() && steps.maven.outcome != 'skipped'
+        working-directory: candidate
+        env:
+          LANE: ${{ matrix.lane }}
+          OUTCOME: ${{ steps.maven.outcome }}
+        run: python .github/scripts/ci.py summary "$LANE" negative-out "$OUTCOME"
+      - name: Verify expected assertion
+        if: always() && steps.maven.outcome == 'failure'
+        working-directory: candidate
+        env:
+          CASE: ${{ matrix.case }}
+          LANE: ${{ matrix.lane }}
+        run: python .github/scripts/ci_final_candidate_negative.py verify "$CASE" "$LANE" negative-out
+      - name: Restore original source
+        if: always()
+        working-directory: candidate
+        run: |
+          python .github/scripts/ci_final_candidate_negative.py restore negative-out
+          git diff --exit-code
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: negative-${{ matrix.policy }}-${{ matrix.case }}
+          path: candidate/negative-out/
+          if-no-files-found: error
+          overwrite: true
+  audit:
+    name: Negative control audit
+    needs: negative
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: negative-*
+          path: inputs
+      - name: Confirm eight genuine Maven failures and restored sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/ci_final_candidate_negative.py audit --inputs inputs --output evidence/audit.json --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: negative-qc-audit
+          path: evidence/
+          if-no-files-found: error
+          overwrite: true
