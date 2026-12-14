@@ -51,7 +51,8 @@ jobs:
               ('jdbc-present','JdbcCoverageProbeTest#initializedTables','quickfix','JdbcLog.java',[153,154,155,156,157],False),
               ('connect','ConnectCoverageProbeTest','quickfix/mina/initiator','IoSessionInitiator.java',[273,274],True),
               ('socket','SocketCoverageProbeTest','quickfix/mina','AbstractIoHandler.java',[90],True),
-              ('dispatcher','DispatcherCoverageProbeTest','quickfix/mina','ThreadPerSessionEventHandlingStrategy.java',[199,200],True)]
+              ('dispatcher-single','DispatcherCoverageProbeTest#singleEndOfStream','quickfix/mina','ThreadPerSessionEventHandlingStrategy.java',[199,200],False),
+              ('dispatcher-duplicate','DispatcherCoverageProbeTest#duplicateEndOfStreamIsIgnored','quickfix/mina','ThreadPerSessionEventHandlingStrategy.java',[199,200],True)]
           results=[]
           for label,test,package,source,numbers,expected in cases:
               (target/'jacoco.exec').unlink(missing_ok=True)
@@ -70,8 +71,9 @@ jobs:
                   matched=all((counters[n][1]>0)==expected for n in numbers[1:]) and counters[153][3]==(2 if expected else 1)
               elif label=='socket':
                   matched=counters[90][3]==4
-              elif label=='dispatcher':
-                  matched=counters[199][3]==4 and counters[200][1]>0
+              elif label.startswith('dispatcher'):
+                  matched=(counters[199]==([0,6,0,4] if expected else [0,6,1,3]) and
+                           counters[200]==([0,1,0,0] if expected else [1,0,0,0]))
               else:
                   matched=all(counters[n][1]>0 for n in numbers)
               results.append(dict(case=label,test=test,counters=counters,matched=matched))
