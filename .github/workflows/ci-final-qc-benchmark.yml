@@ -1,0 +1,126 @@
+name: QuickFIX/J final QC clean benchmark
+on:
+  push:
+    branches: [validation/snn-final-qc-20261215]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ready:
+    name: Benchmark ready
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: Johnny-Kao/quickfixj
+          ref: 0bb1ca836b8c3c0d5ae95d8b6c0538296f42aa78
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Check clean candidate and unit tests
+        run: |
+          python - <<'PY'
+          import subprocess
+          def git(*args):
+              return subprocess.check_output(['git',*args],text=True).strip()
+          base='d3c4fb41d824aa5d075737d71a00a76cac8560a0'
+          assert git('rev-parse','HEAD')=='0bb1ca836b8c3c0d5ae95d8b6c0538296f42aa78'
+          assert git('rev-list','--count',base+'..HEAD')=='2'
+          assert set(git('diff','--name-only',base,'HEAD').splitlines())=={
+              '.github/scripts/ci.py','.github/scripts/test_ci.py',
+              '.github/workflows/maven.yml','.github/workflows/maven-execute.yml'}
+          subprocess.run(['git','diff','--check',base,'HEAD'],check=True)
+          PY
+          python .github/scripts/test_ci.py -v
+  native:
+    name: NNN
+    needs: ready
+    uses: ./.github/workflows/ci-final-qc-policy.yml
+    with:
+      validation: full
+      policy: NNN
+  split:
+    name: SNN
+    needs: [ready,native]
+    if: ${{ !cancelled() && needs.ready.result == 'success' }}
+    uses: ./.github/workflows/ci-final-qc-policy.yml
+    with:
+      validation: split
+      policy: SNN
+  overwrite:
+    name: Artifact overwrite contract
+    needs: split
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: printf 'first\n' > evidence.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rerun-overwrite-probe
+          path: evidence.txt
+          overwrite: true
+      - run: printf 'replacement\n' > evidence.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rerun-overwrite-probe
+          path: evidence.txt
+          overwrite: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: rerun-overwrite-probe
+          path: recovered
+      - run: test "$(cat recovered/evidence.txt)" = replacement
+  audit:
+    name: Maintainability equivalence audit
+    needs: [native,split,overwrite]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '*-tests-*'
+          path: inputs
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '*-coverage-*'
+          path: inputs
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 49177233627
+          github-token: ${{ github.token }}
+          pattern: SNN-tests-*
+          path: prior
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: 49177233627
+          github-token: ${{ github.token }}
+          name: SNN-coverage-input-standard
+          path: prior/SNN-coverage-input-standard
+      - name: Require equivalent test matrix and evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python .github/scripts/ci_final_qc_audit.py --inputs inputs --prior prior --output maintainability-evidence/audit.json --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: maintainability-audit
+          path: maintainability-evidence/
+          if-no-files-found: error
+          overwrite: true
+      - name: Require all validation gates
+        env:
+          NATIVE: ${{ needs.native.result }}
+          SPLIT: ${{ needs.split.result }}
+          OVERWRITE: ${{ needs.overwrite.result }}
+        run: test "$NATIVE" = success && test "$SPLIT" = success && test "$OVERWRITE" = success
